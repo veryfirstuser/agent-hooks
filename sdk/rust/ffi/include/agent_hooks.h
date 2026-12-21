@@ -115,6 +115,39 @@ AhResult *ah_ctk_should_skip(const char *vector_json,
 AhResult *ah_ctk_assert(const char *vector_json, const char *recorded_json,
                         const char *run_record_json);
 
+/* Hook runtime for agent-hooks/0.8 and the draft.
+ * A constructor returns its handle through out (NULL after an error); the
+ * caller frees it once. Functions on a handle may be called from any thread.
+ *
+ * ah_hook_emitter_load: host_json describes what the host registered. A
+ * refusal carries a declaration_error:* code, as ah_declaration_resolve does.
+ * ah_hook_emitter_emit starts an emission; ah_hook_emission_step then returns
+ * {"done": false, "calls": [...]}, naming user code for the host to run, or
+ * {"done": true, "proceeds", "request", "verdict", "record"}.
+ * ah_hook_emission_answer reports how a call ended: outcome is returned (with
+ * its JSON), failed, timed_out, cancelled or invalid. */
+typedef struct AhHookEmitter AhHookEmitter;
+typedef struct AhHookEmission AhHookEmission;
+AhResult *ah_hook_emitter_load(const char *spec, const char *document_json,
+                               const char *host_json, AhHookEmitter **out);
+AhResult *ah_hook_emitter_declaration(const AhHookEmitter *emitter);
+AhResult *ah_hook_emitter_records(const AhHookEmitter *emitter);
+AhResult *ah_hook_emitter_emit(const AhHookEmitter *emitter,
+                               const char *request_json, AhHookEmission **out);
+void ah_hook_emitter_free(AhHookEmitter *emitter);
+AhResult *ah_hook_emission_step(const AhHookEmission *emission);
+AhResult *ah_hook_emission_answer(const AhHookEmission *emission, uint64_t id,
+                                  const char *outcome, const char *value_json);
+void ah_hook_emission_free(AhHookEmission *emission);
+
+/* One conformance vector against an AhHookEmitter (spec section 13.2).
+ * call_json is {"<method>": {<arguments>}}. */
+typedef struct AhHookVectorRun AhHookVectorRun;
+AhResult *ah_ctk_hook_run_new(const char *spec, const char *vector_json,
+                              AhHookVectorRun **out);
+AhResult *ah_ctk_hook_run_call(const AhHookVectorRun *run, const char *call_json);
+void ah_ctk_hook_run_free(AhHookVectorRun *run);
+
 #ifdef __cplusplus
 }
 #endif

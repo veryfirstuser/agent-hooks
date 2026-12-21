@@ -25,8 +25,10 @@
 //! stay equivalent).
 
 use agent_hooks::ffi_surface as core;
+use agent_hooks::hosted;
 use std::ffi::{c_char, CStr, CString};
-use std::panic::{catch_unwind, UnwindSafe};
+use std::panic::{catch_unwind, AssertUnwindSafe, UnwindSafe};
+use std::sync::Mutex;
 
 /// `(code, detail)` — mirrors `ffi_surface::FfiError` plus the two
 /// boundary codes documented above.
@@ -394,6 +396,203 @@ pub unsafe extern "C" fn ah_ctk_assert(
     let b = from_c(recorded_json, "recorded_json");
     let c = from_c(run_record_json, "run_record_json");
     guarded(move || core::ctk_assert(a?, b?, c?).map_err(core_err))
+}
+
+// ---- Hook runtime for 0.8 and the draft ------------------------------------
+//
+// Three opaque handles. A constructor returns its handle through `out`, which is null
+// after an error; the caller frees it once with the matching `_free` function. The
+// functions on a handle may be called from any thread.
+
+/// A sealed emitter.
+pub struct AhHookEmitter(hosted::Emitter);
+/// One emission in progress.
+pub struct AhHookEmission(Mutex<hosted::Emission>);
+/// One conformance vector run (§13.2).
+pub struct AhHookVectorRun(Mutex<hosted::ctk::VectorRun>);
+
+/// Runs `make` and stores a pointer to what it made in `out`.
+///
+/// # Safety
+/// `out` must be a valid pointer to write to.
+unsafe fn construct<T>(
+    out: *mut *mut T,
+    make: impl FnOnce() -> Result<T, (String, String)>,
+) -> *mut AhResult {
+    *out = std::ptr::null_mut();
+    guarded(AssertUnwindSafe(|| {
+        *out = Box::into_raw(Box::new(make()?));
+        Ok(String::new())
+    }))
+}
+
+/// Runs `f` on a handle.
+///
+/// # Safety
+/// `handle` must be null or a live handle.
+unsafe fn with<T>(handle: *const T, f: impl FnOnce(&T) -> Out) -> *mut AhResult {
+    match handle.as_ref() {
+        Some(handle) => guarded(AssertUnwindSafe(|| f(handle))),
+        None => boxed(Err(("marshal_error".to_owned(), "null handle".to_owned()))),
+    }
+}
+
+/// Loads a host declaration (§7.7) under the version `spec` names.
+///
+/// # Safety
+/// The strings must be null or valid NUL-terminated C strings, `out` a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn ah_hook_emitter_load(
+    spec: *const c_char,
+    document_json: *const c_char,
+    host_json: *const c_char,
+    out: *mut *mut AhHookEmitter,
+) -> *mut AhResult {
+    let spec = from_c(spec, "spec");
+    let document = from_c(document_json, "document_json");
+    let host = from_c(host_json, "host_json");
+    construct(out, || {
+        hosted::Emitter::load(spec?, document?, host?).map(AhHookEmitter)
+    })
+}
+
+/// The resolved declaration.
+///
+/// # Safety
+/// `emitter` must be null or a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn ah_hook_emitter_declaration(
+    emitter: *const AhHookEmitter,
+) -> *mut AhResult {
+    with(emitter, |e| Ok(e.0.declaration_json().to_owned()))
+}
+
+/// `{"records": [...], "dropped": n}`: the retained records, oldest first, and how many
+/// were evicted.
+///
+/// # Safety
+/// `emitter` must be null or a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn ah_hook_emitter_records(emitter: *const AhHookEmitter) -> *mut AhResult {
+    with(emitter, |e| {
+        Ok(format!(
+            r#"{{"records":{},"dropped":{}}}"#,
+            e.0.buffered_records_json(),
+            e.0.dropped_records()
+        ))
+    })
+}
+
+/// Starts one emission. The emission may outlive the emitter.
+///
+/// # Safety
+/// `emitter` must be a live handle, `request_json` null or a valid NUL-terminated C
+/// string, `out` a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn ah_hook_emitter_emit(
+    emitter: *const AhHookEmitter,
+    request_json: *const c_char,
+    out: *mut *mut AhHookEmission,
+) -> *mut AhResult {
+    let request = from_c(request_json, "request_json");
+    construct(out, || {
+        let emitter = emitter
+            .as_ref()
+            .ok_or_else(|| ("marshal_error".to_owned(), "null handle".to_owned()))?;
+        Ok(AhHookEmission(Mutex::new(
+            emitter.0.emit(request?.to_owned()),
+        )))
+    })
+}
+
+/// # Safety
+/// `emitter` must be null or a live handle, which is dead afterwards.
+#[no_mangle]
+pub unsafe extern "C" fn ah_hook_emitter_free(emitter: *mut AhHookEmitter) {
+    if !emitter.is_null() {
+        drop(Box::from_raw(emitter));
+    }
+}
+
+/// Runs until the emission needs the host or is done.
+///
+/// # Safety
+/// `emission` must be null or a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn ah_hook_emission_step(emission: *const AhHookEmission) -> *mut AhResult {
+    with(emission, |e| e.0.lock().unwrap().step())
+}
+
+/// Reports how a call ended.
+///
+/// # Safety
+/// `emission` must be null or a live handle, the strings null or valid NUL-terminated C
+/// strings.
+#[no_mangle]
+pub unsafe extern "C" fn ah_hook_emission_answer(
+    emission: *const AhHookEmission,
+    id: u64,
+    outcome: *const c_char,
+    value_json: *const c_char,
+) -> *mut AhResult {
+    let outcome = from_c(outcome, "outcome");
+    let value = from_c(value_json, "value_json");
+    with(emission, |e| {
+        e.0.lock()
+            .unwrap()
+            .answer(id, outcome?, value?.to_owned())
+            .map(|()| String::new())
+    })
+}
+
+/// # Safety
+/// `emission` must be null or a live handle, which is dead afterwards.
+#[no_mangle]
+pub unsafe extern "C" fn ah_hook_emission_free(emission: *mut AhHookEmission) {
+    if !emission.is_null() {
+        drop(Box::from_raw(emission));
+    }
+}
+
+/// Prepares one conformance vector.
+///
+/// # Safety
+/// The strings must be null or valid NUL-terminated C strings, `out` a valid pointer.
+#[no_mangle]
+pub unsafe extern "C" fn ah_ctk_hook_run_new(
+    spec: *const c_char,
+    vector_json: *const c_char,
+    out: *mut *mut AhHookVectorRun,
+) -> *mut AhResult {
+    let spec = from_c(spec, "spec");
+    let vector = from_c(vector_json, "vector_json");
+    construct(out, || {
+        let run = hosted::ctk::VectorRun::new(spec?, vector?)?;
+        Ok(AhHookVectorRun(Mutex::new(run)))
+    })
+}
+
+/// Calls a method of the run; see `VectorRun::call`.
+///
+/// # Safety
+/// `run` must be null or a live handle, `call_json` null or a valid NUL-terminated C
+/// string.
+#[no_mangle]
+pub unsafe extern "C" fn ah_ctk_hook_run_call(
+    run: *const AhHookVectorRun,
+    call_json: *const c_char,
+) -> *mut AhResult {
+    let call = from_c(call_json, "call_json");
+    with(run, |r| r.0.lock().unwrap().call(call?))
+}
+
+/// # Safety
+/// `run` must be null or a live handle, which is dead afterwards.
+#[no_mangle]
+pub unsafe extern "C" fn ah_ctk_hook_run_free(run: *mut AhHookVectorRun) {
+    if !run.is_null() {
+        drop(Box::from_raw(run));
+    }
 }
 
 #[cfg(test)]

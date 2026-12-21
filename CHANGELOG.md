@@ -90,6 +90,9 @@ version is refused as before.
   `agent-hooks/0.1`. Its draft support is an older snapshot of the draft.
 - New TypeScript entry point `@responsibleai/agent-hooks/hooks` with the same
   runtime and names. `InterceptionEmitter` is unchanged there too.
+- New Go types `HookRegistry`, `HookEmitter` and `HookResult`, on the same
+  runtime. They need the FFI library built from this version, which adds the
+  `ah_hook_*` functions.
 - Breaking C# API change: TypeSpec date-time scalars now generate as
   `DateTimeOffset` in draft contracts, and `InterceptionRecord.Timestamp`
   is `DateTimeOffset?` rather than `string?`. UTC wire timestamps remain

@@ -691,6 +691,63 @@ impl VectorRun {
         serde_json::to_string(&result).map_err(bad)
     }
 
+    /// One method by name, for a binding that has no objects: `{"<method>": {<arguments>}}`,
+    /// with JSON text passed as strings. Returns the result as JSON.
+    pub fn call(&mut self, call: &str) -> Result<String, FfiError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case", deny_unknown_fields)]
+        enum Call {
+            SkipReason {
+                capabilities: Vec<String>,
+            },
+            Document {},
+            ScriptCount {},
+            Intercept {
+                script: usize,
+                request: String,
+            },
+            Resolve {
+                request: String,
+            },
+            Redact {
+                context: String,
+            },
+            Next {
+                result: Option<String>,
+            },
+            Check {
+                records: String,
+                host_messages: String,
+                load_error: Option<String>,
+                paths_equivalent: bool,
+            },
+        }
+        let result = match serde_json::from_str(call).map_err(bad)? {
+            Call::SkipReason { capabilities } => {
+                let capabilities: Vec<&str> = capabilities.iter().map(String::as_str).collect();
+                json!(self.skip_reason(&capabilities))
+            }
+            Call::Document {} => json!(self.document()),
+            Call::ScriptCount {} => json!(self.script_count()),
+            Call::Intercept { script, request } => json!(self.intercept(script, &request)?),
+            Call::Resolve { request } => json!(self.resolve(&request)?),
+            Call::Redact { context } => json!(self.redact(&context)?),
+            Call::Next { result } => json!(self.next(result.as_deref())?),
+            Call::Check {
+                records,
+                host_messages,
+                load_error,
+                paths_equivalent,
+            } => json!(self.check(
+                &records,
+                &host_messages,
+                load_error.as_deref(),
+                paths_equivalent
+            )?),
+        };
+        Ok(result.to_string())
+    }
+
     fn validate_request(&self, request: &Value) -> Result<(), String> {
         macro_rules! validate {
             ($module:ident) => {{

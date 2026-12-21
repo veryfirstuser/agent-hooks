@@ -135,6 +135,38 @@ configured in code carry no such member. Bindings run per point:
 `interceptors_registered`, `verdicts[].index` and `decided_by` count
 the interceptors bound at the emitted point.
 
+## Specification 0.8 and the draft
+
+`HookEmitter` runs `agent-hooks/0.8`, and `agent-hooks/draft` as an experiment, on the Rust
+hook runtime. Requests and responses are JSON text in the shape the specification defines,
+and every emitter is built from a host declaration.
+
+```go
+registry := &agenthooks.HookRegistry{
+	Spec:    agenthooks.SpecVersion08,
+	Surface: agenthooks.HookSurface{Capabilities: []string{"model_calls", "tool_calls"}},
+	Kinds: map[string]agenthooks.HookKindFactory{
+		"acme.guard": func(b agenthooks.HookBinding) (agenthooks.HookFunc, error) {
+			return checkRequest, nil
+		},
+	},
+}
+declaration, err := agenthooks.LoadDeclarationPath("agent-hooks.declaration.json")
+// ...
+emitter, err := agenthooks.NewHookEmitter(declaration, registry)
+// ...
+result, err := emitter.Emit(ctx, request)
+var blocked *agenthooks.HookBlockedError
+if errors.As(err, &blocked) {
+	// blocked.Result.Verdict says why.
+}
+// If err is nil, act on result.Request: a hook may have changed the request.
+```
+
+An interceptor such as `checkRequest` takes a request and returns a response, for example
+`{"verdict": {"decision": "allow"}}`. Its context ends at its deadline. One that ignores it
+is abandoned: the emission is denied on time, but the goroutine keeps running.
+
 ## Native library deployment
 
 The Go SDK links `libagent_hooks_ffi` via cgo. Build-time and run-time
