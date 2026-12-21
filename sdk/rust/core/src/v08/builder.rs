@@ -13,7 +13,7 @@ mod sealed {
     pub trait Sealed {}
 }
 
-/// One of the eight generated request types.
+/// One of the generated per-point request types.
 pub trait HookRequest: sealed::Sealed + Serialize + DeserializeOwned + Send {
     const POINT: InterceptionPoint;
 }
@@ -84,15 +84,15 @@ pub(super) type Sink = dyn Fn(&InterceptionRecord) -> WireResult<()> + Send + Sy
 type Redactor = dyn Fn(Json) -> WireResult<Json> + Send + Sync;
 
 pub(super) struct RuntimeBinding {
-    point_mask: u8,
+    point_mask: u16,
     pub managed: bool,
     pub options: BindingOptions,
     pub handler: Box<RawHandler>,
 }
 
-const _: () = assert!(InterceptionPoint::ALL.len() <= u8::BITS as usize);
+const _: () = assert!(InterceptionPoint::ALL.len() <= u16::BITS as usize);
 
-fn point_bit(point: InterceptionPoint) -> u8 {
+fn point_bit(point: InterceptionPoint) -> u16 {
     1 << point as u8
 }
 
@@ -152,7 +152,7 @@ macro_rules! setting {
 }
 
 macro_rules! hooks {
-    ($(($on:ident, $add:ident, $op:ident, $hook:ident, $req:ident, $res:ident)),+ $(,)?) => {
+    ($interceptor:ident, $add_all:ident, $from_all:ident; $(($on:ident, $add:ident, $with:ident, $op:ident, $hook:ident, $req:ident, $res:ident)),+ $(,)?) => {
         $(impl sealed::Sealed for $req {}
         impl HookRequest for $req { const POINT: InterceptionPoint = Self::INTERCEPTION_POINT; })+
         impl HookEmitterBuilder {
@@ -165,8 +165,8 @@ macro_rules! hooks {
                 self.typed(options, move |r| { let hook = hook.clone(); async move { hook.$op(r).await } })
             })+
 
-            /// Bind one generated multi-point interceptor at every point.
-            pub fn add_interceptor(self, options: BindingOptions, interceptor: impl Interceptor + 'static) -> Self {
+            /// Bind one generated multi-point interceptor at every point of its interface.
+            pub fn $add_all(self, options: BindingOptions, interceptor: impl $interceptor + 'static) -> Self {
                 let hook = Arc::new(interceptor);
                 self$(.$add(options.clone(), hook.clone()))+
             }
@@ -174,16 +174,7 @@ macro_rules! hooks {
     }
 }
 
-hooks! {
-    (on_agent_startup, add_agent_startup_hook, agent_startup, AgentStartupHook, AgentStartupRequest, AgentStartupHookResponse),
-    (on_input, add_input_hook, input, InputHook, InputRequest, InputHookResponse),
-    (on_pre_model_call, add_pre_model_call_hook, pre_model_call, PreModelCallHook, PreModelCallRequest, PreModelHookResponse),
-    (on_post_model_call, add_post_model_call_hook, post_model_call, PostModelCallHook, PostModelCallRequest, PostModelHookResponse),
-    (on_pre_tool_call, add_pre_tool_call_hook, pre_tool_call, PreToolCallHook, PreToolCallRequest, PreToolHookResponse),
-    (on_post_tool_call, add_post_tool_call_hook, post_tool_call, PostToolCallHook, PostToolCallRequest, PostToolHookResponse),
-    (on_output, add_output_hook, output, OutputHook, OutputRequest, OutputHookResponse),
-    (on_agent_shutdown, add_agent_shutdown_hook, agent_shutdown, AgentShutdownHook, AgentShutdownRequest, AgentShutdownHookResponse),
-}
+for_each_hook_group!(hooks);
 
 impl HookEmitterBuilder {
     pub fn new() -> Self {

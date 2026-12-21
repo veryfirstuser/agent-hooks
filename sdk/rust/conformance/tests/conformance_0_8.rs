@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft. All rights reserved.
 
 use agent_hooks::v08::Capability;
-use agent_hooks_conformance::{load_vectors, run_vector, Status, Vector};
+use agent_hooks_conformance::v08::{load_vectors, run_vector, Status, Vector};
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, path::Path};
 

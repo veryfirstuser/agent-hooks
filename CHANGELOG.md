@@ -64,6 +64,10 @@ track (`v-csharp-<version>`), compiled against
   all-feature crate and publishes it to crates.io from a Rust tag only.
 - The crate now declares Rust 1.88, the minimum required by its existing
   SHA-2 dependency.
+- Experimental `draft` feature: `agent_hooks::draft` runs the working draft
+  (`agent-hooks/draft`) on the same runtime as `v08`, including the skill points
+  (`SkillInterceptor`, `add_skill_interceptor`, `Capability::SkillLoads`). It changes
+  without notice; `v08` is unaffected.
 
 ## Unreleased SDK (next legacy tag `v0.1.0-beta.4`)
 

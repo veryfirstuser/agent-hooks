@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft. All rights reserved.
 
-use crate::Result;
-use agent_hooks::v08::*;
+use super::sdk::*;
+use super::Result;
 use serde_json::{value::RawValue, Value};
 use std::{
     fs::{self, OpenOptions},
@@ -116,9 +116,9 @@ mod tests {
 
     #[test]
     fn a_single_divergent_loader_fails_the_proof() {
-        let doc = RawValue::from_string(
-            r#"{"spec":"agent-hooks/0.8","bindings":[{"id":"probe","kind":"ctk.probe"}]}"#.into(),
-        )
+        let doc = RawValue::from_string(format!(
+            r#"{{"spec":"{SPEC_VERSION}","bindings":[{{"id":"probe","kind":"ctk.probe"}}]}}"#
+        ))
         .unwrap();
         for (refuse_call, path) in [(2, "file"), (3, "typed")] {
             let calls = AtomicUsize::new(0);

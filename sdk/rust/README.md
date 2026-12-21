@@ -93,6 +93,10 @@ Run the numbered 0.8 conformance suite from `sdk/rust` with
 drives the public SDK as a buffered host: only the four `incremental_output`
 vectors are capability-skipped.
 
+The `draft` feature exposes `agent_hooks::draft`: the same runtime for the working draft,
+including the skill points. It is experimental and changes without notice, so use `v08`
+unless you are trying out the next specification version.
+
 ## Host usage
 
 ```rust

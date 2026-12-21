@@ -1,11 +1,10 @@
 // Copyright (c) Microsoft. All rights reserved.
 
-use crate::{
-    vector::{Raw, Scenario},
+use super::sdk::{HookEmitter, InterceptionPoint, InterceptionRecord, RawEmitResult, SPEC_VERSION};
+use super::{
+    edition::SKILL_POINTS,
+    vector::{Behavior, Raw, Scenario},
     Result,
-};
-use agent_hooks::v08::{
-    HookEmitter, InterceptionPoint, InterceptionRecord, RawEmitResult, SPEC_VERSION,
 };
 use serde::Serialize;
 use serde_json::{json, value::to_raw_value, Value};
@@ -52,6 +51,10 @@ pub(crate) struct Run {
     pub outcome: &'static str,
     pub final_output: Value,
     pub tool_invocations: Vec<Value>,
+    /// Loads the mock skill loader performed, in order.
+    pub skill_loads: Vec<Value>,
+    /// The messages of every pre_model_call, as the interceptors saw them.
+    pub model_inputs: Vec<String>,
     pub emitted_records: Vec<(InterceptionPoint, InterceptionRecord)>,
 }
 
@@ -72,8 +75,8 @@ pub(crate) async fn run(emitter: &HookEmitter, scenario: &Scenario) -> Result<Ru
         emitter,
         records: Vec::new(),
     };
-    let mut tools = Vec::new();
-    let end = turn(&mut emissions, scenario, &mut tools).await?;
+    let mut log = Log::default();
+    let end = turn(&mut emissions, scenario, &mut log).await?;
     let (outcome, reason, final_output) = match end {
         End::Completed(output) => ("completed", "completed", output),
         End::Blocked => ("blocked", "error", Value::Null),
@@ -88,9 +91,19 @@ pub(crate) async fn run(emitter: &HookEmitter, scenario: &Scenario) -> Result<Ru
     Ok(Run {
         outcome,
         final_output,
-        tool_invocations: tools,
+        tool_invocations: log.tools,
+        skill_loads: log.skills,
+        model_inputs: log.model_inputs,
         emitted_records: emissions.records,
     })
+}
+
+/// What the mock tools, skill loader and model were given.
+#[derive(Default)]
+struct Log {
+    tools: Vec<Value>,
+    skills: Vec<Value>,
+    model_inputs: Vec<String>,
 }
 
 enum End {
@@ -98,11 +111,7 @@ enum End {
     Completed(Value),
 }
 
-async fn turn(
-    emitter: &mut Emissions<'_>,
-    scenario: &Scenario,
-    tools: &mut Vec<Value>,
-) -> Result<End> {
+async fn turn(emitter: &mut Emissions<'_>, scenario: &Scenario, log: &mut Log) -> Result<End> {
     use InterceptionPoint::*;
     let mut registered: Vec<_> = scenario.tools.iter().map(|t| &t.name).collect();
     registered.sort();
@@ -130,11 +139,26 @@ async fn turn(
         ("role", member(input.get(), "role")?),
         ("content", member(input.get(), "content")?),
     ])];
+    for load in &scenario.skill_loads {
+        let loaded = load_skill(
+            emitter,
+            scenario,
+            log,
+            object([
+                ("id", raw(&load.id)),
+                ("name", raw(&load.name)),
+                ("args", load.args.clone()),
+            ]),
+        )
+        .await?;
+        messages.push(object([("role", raw("user")), ("content", loaded.value)]));
+    }
     let model = raw(&json!({"id":"mock"}));
     for step in &scenario.model_script {
         if step.respond.stream.is_some() || step.respond.stream_truncated {
             return Err("stream scenario requires incremental_output".into());
         }
+        log.model_inputs.push(raw(&messages).get().to_owned());
         let pre = emitter
             .emit(
                 PreModelCall,
@@ -175,7 +199,7 @@ async fn turn(
             )?));
         }
         for call in calls {
-            let value = call_tool(emitter, scenario, tools, call).await?;
+            let value = call_tool(emitter, scenario, log, call).await?;
             messages.push(object([("role", raw("tool")), ("content", value)]));
         }
         messages.push(object([
@@ -193,23 +217,85 @@ async fn turn(
     Ok(End::Completed(Value::Null))
 }
 
+/// The error a host surfaces in place of a blocked action (§6.2). It never carries content.
+fn blocked(result: &RawEmitResult) -> Raw {
+    raw(&format!(
+        "blocked: {}",
+        result.verdict.reason.as_deref().unwrap_or("")
+    ))
+}
+
+/// The first behavior whose `when_args` equals the arguments, or that has none.
+fn behavior<'a>(clauses: &'a [Behavior], args: &Value, what: &str) -> Result<&'a Behavior> {
+    clauses
+        .iter()
+        .find(|b| b.when_args.as_ref().is_none_or(|v| v == args))
+        .ok_or_else(|| format!("no matching behavior for {what}").into())
+}
+
+struct Loaded {
+    value: Raw,
+    is_error: bool,
+}
+
+/// Loads one skill between its two points (§3.1). A blocked load yields an error without
+/// the skill content.
+async fn load_skill(
+    emitter: &mut Emissions<'_>,
+    scenario: &Scenario,
+    log: &mut Log,
+    load: Raw,
+) -> Result<Loaded> {
+    let (pre_point, post_point) =
+        SKILL_POINTS.ok_or("the scenario loads a skill, which this edition does not define")?;
+    let refused = |result: RawEmitResult| Loaded {
+        value: blocked(&result),
+        is_error: true,
+    };
+    let pre = emitter.emit(pre_point, [("skill_load", load)]).await;
+    if !pre.proceeds {
+        return Ok(refused(pre));
+    }
+    let load = member(pre.request.as_raw_str(), "skill_load")?;
+    let name: String = serde_json::from_str(member(load.get(), "name")?.get())?;
+    let args: Value = serde_json::from_str(member(load.get(), "args")?.get())?;
+    let skill = scenario
+        .skills
+        .iter()
+        .find(|s| s.name == name)
+        .ok_or_else(|| format!("unknown skill {name}"))?;
+    let clause = behavior(&skill.behavior, &args, &format!("skill {name}"))?;
+    log.skills.push(json!({"name": name, "args": args}));
+    let result = object([
+        ("value", clause.value.clone()),
+        ("is_error", raw(&clause.is_error)),
+    ]);
+    let post = emitter
+        .emit(post_point, [("skill_load", load), ("skill_result", result)])
+        .await;
+    if !post.proceeds {
+        return Ok(refused(post));
+    }
+    Ok(Loaded {
+        value: member(
+            member(post.request.as_raw_str(), "skill_result")?.get(),
+            "value",
+        )?,
+        is_error: clause.is_error,
+    })
+}
+
 async fn call_tool(
     emitter: &mut Emissions<'_>,
     scenario: &Scenario,
-    tools: &mut Vec<Value>,
+    log: &mut Log,
     call: Raw,
 ) -> Result<Raw> {
-    let blocked = |result: RawEmitResult| {
-        raw(&format!(
-            "blocked: {}",
-            result.verdict.reason.as_deref().unwrap_or("")
-        ))
-    };
     let pre = emitter
         .emit(InterceptionPoint::PreToolCall, [("tool_call", call)])
         .await;
     if !pre.proceeds {
-        return Ok(blocked(pre));
+        return Ok(blocked(&pre));
     }
     let call = member(pre.request.as_raw_str(), "tool_call")?;
     let name: String = serde_json::from_str(member(call.get(), "name")?.get())?;
@@ -219,15 +305,22 @@ async fn call_tool(
         .iter()
         .find(|t| t.name == name)
         .ok_or_else(|| format!("unregistered tool {name}"))?;
-    let clause = tool
-        .behavior
-        .iter()
-        .find(|b| b.when_args.as_ref().is_none_or(|v| v == &args))
-        .ok_or_else(|| format!("no matching behavior for tool {name}"))?;
-    tools.push(json!({"name": name, "args": args}));
+    let clause = behavior(&tool.behavior, &args, &format!("tool {name}"))?;
+    log.tools.push(json!({"name": name, "args": args}));
+    let outcome = match &clause.loads_skill {
+        Some(skill) => {
+            let id: String = serde_json::from_str(member(call.get(), "id")?.get())?;
+            let load = json!({"id": format!("{id}-skill"), "name": skill, "args": {}});
+            load_skill(emitter, scenario, log, raw(&load)).await?
+        }
+        None => Loaded {
+            value: clause.value.clone(),
+            is_error: clause.is_error,
+        },
+    };
     let result = object([
-        ("value", clause.value.clone()),
-        ("is_error", raw(&clause.is_error)),
+        ("value", outcome.value),
+        ("is_error", raw(&outcome.is_error)),
     ]);
     let post = emitter
         .emit(
@@ -236,7 +329,7 @@ async fn call_tool(
         )
         .await;
     if !post.proceeds {
-        return Ok(blocked(post));
+        return Ok(blocked(&post));
     }
     member(
         member(post.request.as_raw_str(), "tool_result")?.get(),

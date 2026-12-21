@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft. All rights reserved.
 
 use super::builder::{RawHandler, TimeoutTimer};
+use super::edition::OPTIONAL_POINTS;
 use super::wire::{
     check_json_detailed, decode, encode, is_finite_json_float, visit_numbers, Object, Wire,
     WireResult,
@@ -35,6 +36,16 @@ const FLOOR_POINTS: [InterceptionPoint; 4] = [
     InterceptionPoint::Output,
     InterceptionPoint::AgentShutdown,
 ];
+
+/// A pair of points that a host omits together or not at all (§3.2).
+pub(super) struct OptionalPoints {
+    /// How messages name the pair.
+    pub name: &'static str,
+    /// Listed iff both points are listed.
+    pub capability: Capability,
+    pub pre: InterceptionPoint,
+    pub post: InterceptionPoint,
+}
 
 const ALL_KNOBS: [&str; 3] = ["on_approval", "on_transform_conflict", "on_disagreement"];
 
@@ -279,7 +290,8 @@ impl HostSurface {
     }
 
     /// Derives the host surface from its capability set: includes the §3.2 floor
-    /// points plus the model and tool pairs implied by `ModelCalls` / `ToolCalls`.
+    /// points plus each optional pair whose capability is listed (for example, the
+    /// tool points for `ToolCalls`).
     pub fn from_capabilities(capabilities: impl IntoIterator<Item = Capability>) -> Self {
         Self {
             capabilities: normalize_capabilities(capabilities),
@@ -372,15 +384,14 @@ impl HostSurface {
         if let Some(points) = &self.explicit_points {
             return points.clone();
         }
-        let has_model = self.capabilities.contains(&Capability::ModelCalls);
-        let has_tool = self.capabilities.contains(&Capability::ToolCalls);
         InterceptionPoint::ALL
             .iter()
             .copied()
-            .filter(|point| match point {
-                InterceptionPoint::PreModelCall | InterceptionPoint::PostModelCall => has_model,
-                InterceptionPoint::PreToolCall | InterceptionPoint::PostToolCall => has_tool,
-                _ => true,
+            .filter(|point| {
+                OPTIONAL_POINTS
+                    .iter()
+                    .find(|pair| pair.pre == *point || pair.post == *point)
+                    .is_none_or(|pair| self.capabilities.contains(&pair.capability))
             })
             .collect()
     }
@@ -512,14 +523,14 @@ impl RawInterceptor for Box<dyn RawInterceptor> {
 
 /// A typed hook binding returned by a [`HostRegistry`] hook-kind factory.
 ///
-/// Covers either all eight points (via [`TypedHook::from_interceptor`]) or an
+/// Covers either every [`Interceptor`] point (via [`TypedHook::from_interceptor`]) or an
 /// explicit subset of per-point hook implementations. During declaration
 /// loading, every point in the binding's resolved `at` set must be covered or
 /// the binding is refused with [`DeclarationErrorCode::BindingRejected`].
 /// For a hook that owns deadline and cleanup, use [`HostRegistry::add_managed_kind`]
 /// and return a [`RawHookOutcome`] instead.
 pub struct TypedHook {
-    handlers: [Option<Arc<RawHandler>>; 8],
+    handlers: [Option<Arc<RawHandler>>; InterceptionPoint::ALL.len()],
 }
 
 impl Default for TypedHook {
@@ -531,7 +542,7 @@ impl Default for TypedHook {
 impl TypedHook {
     pub fn new() -> Self {
         Self {
-            handlers: [None, None, None, None, None, None, None, None],
+            handlers: std::array::from_fn(|_| None),
         }
     }
 
@@ -571,7 +582,7 @@ impl TypedHook {
 }
 
 macro_rules! typed_hook_methods {
-    ($(($on:ident, $with:ident, $op:ident, $hook:ident, $req:ident, $res:ident)),+ $(,)?) => {
+    ($interceptor:ident, $add_all:ident, $from_all:ident; $(($on:ident, $add:ident, $with:ident, $op:ident, $hook:ident, $req:ident, $res:ident)),+ $(,)?) => {
         impl TypedHook {
             $(
                 pub fn $on<F, Fut>(mut self, handler: F) -> Self
@@ -598,8 +609,8 @@ macro_rules! typed_hook_methods {
                 }
             )+
 
-            /// Builds a `TypedHook` covering all eight points from one composite [`Interceptor`].
-            pub fn from_interceptor(interceptor: impl Interceptor + 'static) -> Self {
+            /// Builds a `TypedHook` covering every point of one composite interceptor.
+            pub fn $from_all(interceptor: impl $interceptor + 'static) -> Self {
                 let hook = Arc::new(interceptor);
                 Self::new()$(.$with(hook.clone()))+
             }
@@ -607,20 +618,11 @@ macro_rules! typed_hook_methods {
     };
 }
 
-typed_hook_methods! {
-    (on_agent_startup, with_agent_startup_hook, agent_startup, AgentStartupHook, AgentStartupRequest, AgentStartupHookResponse),
-    (on_input, with_input_hook, input, InputHook, InputRequest, InputHookResponse),
-    (on_pre_model_call, with_pre_model_call_hook, pre_model_call, PreModelCallHook, PreModelCallRequest, PreModelHookResponse),
-    (on_post_model_call, with_post_model_call_hook, post_model_call, PostModelCallHook, PostModelCallRequest, PostModelHookResponse),
-    (on_pre_tool_call, with_pre_tool_call_hook, pre_tool_call, PreToolCallHook, PreToolCallRequest, PreToolHookResponse),
-    (on_post_tool_call, with_post_tool_call_hook, post_tool_call, PostToolCallHook, PostToolCallRequest, PostToolHookResponse),
-    (on_output, with_output_hook, output, OutputHook, OutputRequest, OutputHookResponse),
-    (on_agent_shutdown, with_agent_shutdown_hook, agent_shutdown, AgentShutdownHook, AgentShutdownRequest, AgentShutdownHookResponse),
-}
+for_each_hook_group!(typed_hook_methods);
 
 // ---- resolved declaration ----------------------------------------------------
 
-/// Canonical resolved Spec 0.8 host declaration (§7.7.3, §7.7.7).
+/// Canonical resolved host declaration (§7.7.3, §7.7.7).
 ///
 /// Every default is filled, legacy and unknown members are dropped, sets are
 /// sorted (interception points in §3 lifecycle order, other sets lexically),
@@ -3098,37 +3100,33 @@ fn check_consistency(
             );
         }
     }
-    let has_pre_model = points.contains(&InterceptionPoint::PreModelCall);
-    let has_post_model = points.contains(&InterceptionPoint::PostModelCall);
-    if has_pre_model != has_post_model {
-        bad_points(
-            &mut findings,
-            "the model points are omitted together or not at all (see spec §3.2)".to_owned(),
-        );
+    for pair in OPTIONAL_POINTS {
+        if points.contains(&pair.pre) != points.contains(&pair.post) {
+            bad_points(
+                &mut findings,
+                format!(
+                    "the {} points are omitted together or not at all (see spec §3.2)",
+                    pair.name
+                ),
+            );
+        }
     }
-    let has_pre_tool = points.contains(&InterceptionPoint::PreToolCall);
-    let has_post_tool = points.contains(&InterceptionPoint::PostToolCall);
-    if has_pre_tool != has_post_tool {
-        bad_points(
-            &mut findings,
-            "the tool points are omitted together or not at all (see spec §3.2)".to_owned(),
-        );
+    for pair in OPTIONAL_POINTS {
+        let listed = points.contains(&pair.pre) && points.contains(&pair.post);
+        if caps.contains(&pair.capability) != listed {
+            bad_caps(
+                &mut findings,
+                &format!(
+                    "{} is listed iff both {} points are listed (see spec §3.2)",
+                    pair.capability.as_str(),
+                    pair.name
+                ),
+            );
+        }
     }
-    let model = has_pre_model && has_post_model;
-    let tool = has_pre_tool && has_post_tool;
+    let model = points.contains(&InterceptionPoint::PreModelCall)
+        && points.contains(&InterceptionPoint::PostModelCall);
 
-    if caps.contains(&Capability::ModelCalls) != model {
-        bad_caps(
-            &mut findings,
-            "model_calls is listed iff both model points are listed (see spec §3.2)",
-        );
-    }
-    if caps.contains(&Capability::ToolCalls) != tool {
-        bad_caps(
-            &mut findings,
-            "tool_calls is listed iff both tool points are listed (see spec §3.2)",
-        );
-    }
     if caps.contains(&Capability::IncrementalOutput) {
         if buffered {
             bad_caps(

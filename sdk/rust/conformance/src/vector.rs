@@ -1,9 +1,9 @@
 // Copyright (c) Microsoft. All rights reserved.
 
-use crate::{assert::Expect, Result};
-use agent_hooks::v08::{
+use super::sdk::{
     Capability, CompositionProfile, ConflictResolution, InterceptionPoint, Mode, OnApproval,
 };
+use super::{assert::Expect, Result};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{value::RawValue, Value};
 use std::{
@@ -106,6 +106,11 @@ pub(crate) struct Scenario {
     pub input: Raw,
     #[serde(default)]
     pub tools: Vec<Tool>,
+    #[serde(default)]
+    pub skills: Vec<Skill>,
+    /// Loads the host performs on its own account, before the first model call.
+    #[serde(default)]
+    pub skill_loads: Vec<SkillLoad>,
     pub model_script: Vec<ModelStep>,
 }
 
@@ -120,12 +125,30 @@ pub(crate) struct Tool {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct Skill {
+    pub name: String,
+    pub behavior: Vec<Behavior>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SkillLoad {
+    pub id: String,
+    pub name: String,
+    pub args: Raw,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Behavior {
     pub when_args: Option<Value>,
     #[serde(rename = "return")]
     pub value: Raw,
     #[serde(default)]
     pub is_error: bool,
+    /// Tools only: the skill this invocation loads with args `{}`. The skill result
+    /// replaces `value`.
+    pub loads_skill: Option<String>,
 }
 
 #[derive(Deserialize)]

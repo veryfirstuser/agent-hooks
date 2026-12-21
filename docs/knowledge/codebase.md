@@ -13,7 +13,8 @@ See [ARCHITECTURE.md](../../ARCHITECTURE.md) for the design and latency budget.
 | `emitters/` | TypeSpec emitters: `csharp`, `rust`, `reference-docs` |
 | `sdk/rust/core/` | `agent-hooks-sdk` crate, the shared core |
 | `sdk/rust/core/src/v08/` | Opt-in spec 0.8 API (`v08` feature) |
-| `sdk/rust/conformance/` | Numbered 0.8 conformance suite for Rust |
+| `sdk/rust/core/src/draft/` | Opt-in, experimental draft API (`draft` feature); compiles the `v08/` runtime files against the draft contracts |
+| `sdk/rust/conformance/` | Conformance suites for the Rust `v08` and `draft` APIs |
 | `sdk/rust/ffi/` | C ABI, used by Go |
 | `sdk/{python,typescript,go,csharp}/` | The other SDKs |
 | `docs-site/` | Astro site; reads spec pages and schemas directly from `spec/` and `conformance/` |
@@ -42,7 +43,10 @@ Consequences:
   `WireValidator`, `HookEmitter.Dispatch`, `Declarations`).
 - Inside Rust, the default API and `v08/` are separate implementations of many of
   the same concerns. Check whether a fix belongs in both.
-- The FFI, and so Python, TypeScript and Go, does not expose the `v08` API.
+- `v08/` and `draft/` share every runtime file, so a fix in `v08/*.rs` reaches both. Only
+  `edition.rs` and `generated/` differ.
+- The FFI, and so Python, TypeScript and Go, does not expose the `v08`
+  or `draft` API.
 
 ## Generated files
 
@@ -54,12 +58,15 @@ Consequences:
 | `conformance/draft/schema/generated/` | `conformance/draft/main.tsp` and `schema/` |
 | `sdk/csharp/src/AgentHooks/Generated/` | bundle pinned by `AgentHooksSpecVersion` |
 | `sdk/rust/core/src/v08/generated/` | bundle pinned by `workspace.metadata.agent-hooks.spec_version` |
+| `sdk/rust/core/src/draft/generated/` | `spec/draft` |
 | `spec/draft/REFERENCE.md` | `pnpm run generate:reference` |
 | `sdk/typescript/binding.{js,d.ts}` | `pnpm run build:native` in `sdk/typescript` |
 | `conformance/golden/identity.json` | `scripts/gen-golden-identity.py` |
 
 Because the C# and Rust `v08` contracts are pinned to `0.8`, editing the draft
-TypeSpec does not change them. An emitter change can.
+TypeSpec does not change them. An emitter change can. The Rust `draft` contracts do follow
+the draft: run `pnpm generate` and commit them with the TypeSpec change. A new interception
+point also needs a row in `sdk/rust/core/src/draft/edition.rs`.
 
 The Python package also carries copies of the schemas and CTK vectors. Drift in
 released copies fails CI; drift in the draft schema copy is only a warning.

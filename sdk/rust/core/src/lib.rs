@@ -63,6 +63,10 @@ mod builder;
 mod canonical;
 pub mod composition;
 pub mod declaration;
+#[cfg(feature = "draft")]
+// The runtime sources are compiled once per spec edition, against its own contracts.
+#[allow(clippy::duplicate_mod)]
+pub mod draft;
 mod emitter;
 mod enforce;
 mod jcs;

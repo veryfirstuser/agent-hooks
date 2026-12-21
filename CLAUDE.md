@@ -21,6 +21,7 @@ are different claims.
 | --- | --- |
 | Rust default API, FFI, Python, TypeScript, Go | `0.1` and `draft` (experimental, may lag the draft) |
 | Rust `v08` feature (`sdk/rust/core/src/v08/`) | `0.8` |
+| Rust `draft` feature (`sdk/rust/core/src/draft/`) | `draft` (experimental, passes the draft vectors) |
 | C# | `0.8` only, pinned in `sdk/csharp/Directory.Build.props` |
 
 There is no default version: hosts always name one.

@@ -1,12 +1,12 @@
 // Copyright (c) Microsoft. All rights reserved.
 
-use crate::{
+use super::sdk::*;
+use super::{
     assert::{matches, redact},
     harness::raw,
     vector::{ApprovalRule, Fault, Raw, Rule},
     Result, Vector,
 };
-use agent_hooks::v08::*;
 use async_trait::async_trait;
 use futures_util::{future::BoxFuture, FutureExt};
 use serde_json::json;

@@ -50,6 +50,8 @@ required-features = ["v08"]
 default = []
 # Generated and validated agent-hooks/0.8 wire contracts, hook traits, and point metadata.
 v08 = []
+# The same runtime for the working draft, agent-hooks/draft. Experimental, never claimed.
+draft = []
 # The CTK runner and reference harness. Pulls in tokio-timeout so the
 # reference harness is a bounded build and can honour a declared
 # interceptor timeout (spec section 7.7.6).

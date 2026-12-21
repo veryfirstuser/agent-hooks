@@ -1,12 +1,12 @@
 // Copyright (c) Microsoft. All rights reserved.
 
-use crate::{
+use super::sdk::{validate_wire_json, InterceptionPoint, Json, ToolSeamHostError};
+use super::{
     harness::Run,
     scripts::Observed,
     vector::{present, Predicates},
     Result,
 };
-use agent_hooks::v08::{validate_wire_json, InterceptionPoint, Json, ToolSeamHostError};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -32,6 +32,11 @@ pub(crate) struct Expect {
     tool_invocations: Option<Vec<Value>>,
     #[serde(default)]
     tool_not_invoked: Vec<String>,
+    skill_loads: Option<Vec<Value>>,
+    #[serde(default)]
+    skill_not_loaded: Vec<String>,
+    #[serde(default)]
+    model_input_must_not_contain: Vec<String>,
     #[serde(default)]
     records: Vec<Record>,
     #[serde(default)]
@@ -246,6 +251,27 @@ impl Expect {
                 .any(|t| t["name"].as_str() == Some(name))
             {
                 return Err(format!("unexpected invocation of {name}").into());
+            }
+        }
+        if let Some(loads) = &self.skill_loads {
+            if loads != &run.skill_loads {
+                return Err(
+                    format!("skill_loads: expected {loads:?}, got {:?}", run.skill_loads).into(),
+                );
+            }
+        }
+        for name in &self.skill_not_loaded {
+            if run
+                .skill_loads
+                .iter()
+                .any(|s| s["name"].as_str() == Some(name))
+            {
+                return Err(format!("unexpected load of skill {name}").into());
+            }
+        }
+        for needle in &self.model_input_must_not_contain {
+            if run.model_inputs.iter().any(|m| m.contains(needle)) {
+                return Err(format!("a model input contains {needle:?}").into());
             }
         }
         let mut records = observed.records.iter();

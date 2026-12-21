@@ -277,13 +277,27 @@ test("generateRustContracts enforces edition destination guards and canonical sy
     throw new Error("spawn must not be invoked when destination guard rejects");
   };
 
-  // 1. Generating draft without an explicit non-release destination must fail loudly.
+  // 1. Draft defaults to its own module and never falls back to a release module.
   assert.throws(
     () => generateRustContracts({ repoRoot: fakeRepo, edition: "draft", spawn: neverSpawn }),
-    /explicit non-release destination/,
+    /missing Rust module directory '.*core\/src\/draft'/,
   );
+  // A release edition must not write into the draft module.
+  const draftGenDir = join(fakeRepo, "sdk/rust/core/src/draft/generated");
+  mkdirSync(draftGenDir, { recursive: true });
+  assert.throws(
+    () =>
+      generateRustContracts({
+        repoRoot: fakeRepo,
+        edition: "0.8",
+        outputDir: draftGenDir,
+        spawn: neverSpawn,
+      }),
+    /refusing to write spec\/0\.8 into mismatched module 'draft' \(expected 'v08'\)/,
+  );
+  rmSync(join(fakeRepo, "sdk/rust/core/src/draft"), { recursive: true, force: true });
 
-  // 2. Even if Cargo.toml pins "draft", default generation must refuse without explicit outputDir.
+  // 2. The same holds when Cargo.toml pins "draft".
   writeFileSync(
     join(fakeRepo, "sdk/rust/Cargo.toml"),
     '[workspace.metadata.agent-hooks]\nspec_version = "draft"\n',
@@ -291,7 +305,7 @@ test("generateRustContracts enforces edition destination guards and canonical sy
   );
   assert.throws(
     () => generateRustContracts({ repoRoot: fakeRepo, spawn: neverSpawn }),
-    /explicit non-release destination/,
+    /missing Rust module directory '.*core\/src\/draft'/,
   );
   writeFileSync(
     join(fakeRepo, "sdk/rust/Cargo.toml"),
@@ -332,7 +346,7 @@ test("generateRustContracts enforces edition destination guards and canonical sy
         outputDir: v09GenDir,
         spawn: neverSpawn,
       }),
-    /refusing to write spec\/0\.8 into mismatched release module 'v09'/,
+    /refusing to write spec\/0\.8 into mismatched module 'v09'/,
   );
 
   // 5. Pinned edition with missing release module dir fails loudly instead of overwriting v08/generated.
@@ -344,7 +358,7 @@ test("generateRustContracts enforces edition destination guards and canonical sy
   );
   assert.throws(
     () => generateRustContracts({ repoRoot: fakeRepo, spawn: neverSpawn }),
-    /missing Rust release module directory/,
+    /missing Rust module directory/,
   );
   assert.equal(readFileSync(v08Mod, "utf8"), v08Sentinel);
   writeFileSync(
@@ -392,11 +406,15 @@ test("generateRustContracts enforces edition destination guards and canonical sy
   assert.throws(() => parseCliArgs(["--bogus"]), /unknown argument/);
   const cliRes = spawnSync(
     process.execPath,
-    [join(REPO_ROOT, "sdk/rust/scripts/generate.mjs"), "--edition", "draft"],
+    [
+      join(REPO_ROOT, "sdk/rust/scripts/generate.mjs"),
+      "--edition=draft",
+      `--out=${join(REPO_ROOT, "sdk/rust/core/src/v08/generated")}`,
+    ],
     { cwd: REPO_ROOT, shell: false, encoding: "utf8" },
   );
   assert.notEqual(cliRes.status, 0);
-  assert.match(cliRes.stderr, /explicit non-release destination/);
+  assert.match(cliRes.stderr, /refusing to overwrite spec\/0\.8 generated file/);
 
   // 8. Direct `tsp compile` invocation bypassing generate.mjs must ALSO be blocked by $onEmit.
   const tspCli = resolveCliEntry(REPO_ROOT, "@typespec/compiler", "tsp");

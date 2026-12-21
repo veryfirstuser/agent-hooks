@@ -37,6 +37,9 @@
 //!     .build().unwrap();
 //! ```
 
+#[macro_use]
+mod edition;
+
 mod approval;
 mod builder;
 mod canonical;

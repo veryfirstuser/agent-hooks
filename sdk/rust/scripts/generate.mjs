@@ -34,6 +34,11 @@ export function releaseModuleForEdition(edition) {
   return `v${edition.replace(".", "")}`;
 }
 
+/** The `core/src` module that holds an edition's contracts. */
+export function moduleForEdition(edition) {
+  return releaseModuleForEdition(edition) ?? "draft";
+}
+
 function fail(message, exitCode = 1) {
   const error = new Error(message);
   error.exitCode = exitCode;
@@ -295,7 +300,7 @@ export function generateRustContracts({
   }
 
   const emitterDir = resolve(resolvedRepoRoot, "emitters/rust");
-  const expectedModule = releaseModuleForEdition(edition);
+  const expectedModule = moduleForEdition(edition);
   const rustCoreSrcDir = resolve(realRepoRoot, "sdk/rust/core/src");
 
   let outputDir;
@@ -303,15 +308,10 @@ export function generateRustContracts({
   if (explicitOutputDir) {
     outputDir = resolve(explicitOutputDir);
   } else {
-    if (edition === "draft") {
-      fail(
-        "refusing to generate spec/draft into a release directory; pass an explicit non-release destination (--out / outputDir)",
-      );
-    }
     const moduleDir = resolve(resolvedRepoRoot, "sdk/rust/core/src", expectedModule);
     if (!existsSync(moduleDir) || lstatSync(moduleDir).isSymbolicLink() || !lstatSync(moduleDir).isDirectory()) {
       fail(
-        `missing Rust release module directory '${moduleDir}' for spec/${edition}; refuse to write into a mismatched edition module`,
+        `missing Rust module directory '${moduleDir}' for spec/${edition}; refuse to write into a mismatched edition module`,
       );
     }
     outputDir = resolve(moduleDir, "generated");
@@ -323,21 +323,21 @@ export function generateRustContracts({
     boundaryDir,
   });
 
-  // Never allow draft to target any sdk/rust/core/src/v* release module, or a
-  // release edition to target a different edition's sdk/rust/core/src/v* module.
+  // Never allow an edition to target another edition's module under core/src: the draft
+  // must not reach a release module, nor a release edition the draft module.
   const relFromCoreSrc = relative(rustCoreSrcDir, canonicalOutputDir).replaceAll("\\", "/");
   if (!relFromCoreSrc.startsWith("..") && !isAbsolute(relFromCoreSrc)) {
-    const releaseMatch = /^(v\d+)(?:\/|$)/.exec(relFromCoreSrc);
+    const releaseMatch = /^(v\d+|draft)(?:\/|$)/.exec(relFromCoreSrc);
     if (releaseMatch) {
       const targetModule = releaseMatch[1];
-      if (edition === "draft") {
+      if (edition === "draft" && targetModule !== "draft") {
         fail(
           `refusing to write spec/draft into release module '${targetModule}' ('${outputDir}')`,
         );
       }
       if (targetModule !== expectedModule) {
         fail(
-          `refusing to write spec/${edition} into mismatched release module '${targetModule}' (expected '${expectedModule}')`,
+          `refusing to write spec/${edition} into mismatched module '${targetModule}' (expected '${expectedModule}')`,
         );
       }
     }

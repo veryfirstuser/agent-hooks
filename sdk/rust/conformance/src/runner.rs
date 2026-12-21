@@ -1,12 +1,13 @@
 // Copyright (c) Microsoft. All rights reserved.
 
-use crate::{
+use super::sdk::*;
+use super::{
     declaration::load_paths,
+    edition::EXTRA_CAPABILITIES,
     harness::{self, Run},
     scripts::{Observed, Scripts},
     Result, Vector,
 };
-use agent_hooks::v08::*;
 use serde_json::Value;
 
 #[derive(Debug, PartialEq)]
@@ -16,13 +17,17 @@ pub enum Status {
 }
 
 pub async fn run_vector(v: &Vector) -> Result<Status> {
-    let surface = HostSurface::from_capabilities([
-        Capability::ModelCalls,
-        Capability::ToolCalls,
-        Capability::Int64Json,
-        Capability::BigintJson,
-        Capability::HostDeclaration,
-    ]);
+    let surface = HostSurface::from_capabilities(
+        [
+            Capability::ModelCalls,
+            Capability::ToolCalls,
+            Capability::Int64Json,
+            Capability::BigintJson,
+            Capability::HostDeclaration,
+        ]
+        .into_iter()
+        .chain(EXTRA_CAPABILITIES.iter().cloned()),
+    );
     let missing: Vec<_> = v
         .capabilities
         .iter()
@@ -79,6 +84,8 @@ pub async fn run_vector(v: &Vector) -> Result<Status> {
                     outcome: "error",
                     final_output: Value::Null,
                     tool_invocations: vec![],
+                    skill_loads: vec![],
+                    model_inputs: vec![],
                     emitted_records: vec![],
                 },
                 observed,
