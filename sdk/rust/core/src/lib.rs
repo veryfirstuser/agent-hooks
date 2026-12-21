@@ -82,6 +82,9 @@ pub mod ctk;
 
 pub mod ctk_engine;
 pub mod ffi_surface;
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub mod hosted;
 
 pub use builder::AgentContextBuilder;
 pub use canonical::{canonical_json, context_identity, MAX_SAFE_INTEGER};

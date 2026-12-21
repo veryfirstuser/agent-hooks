@@ -47,6 +47,7 @@ mod composition;
 mod declaration;
 mod emitter;
 mod generated;
+mod hosted;
 mod record;
 mod verdict;
 mod wire;
@@ -67,6 +68,8 @@ pub use declaration::{
 pub use emitter::{EmitResult, HookEmitter, RawEmitResult, INVALID_ENVELOPE_POINT};
 pub use generated::Mode as EnforcementMode;
 pub use generated::*;
+#[doc(hidden)] // For this repository's language bindings; not a stable API.
+pub use hosted::{CallOutcome, HostedEmission, HostedEmitter, HostedLoadError};
 pub use verdict::HookVerdict;
 pub use wire::{
     check_raw_safe_integers, is_valid_rfc3339_datetime, parse_strict_safe_int, Json,

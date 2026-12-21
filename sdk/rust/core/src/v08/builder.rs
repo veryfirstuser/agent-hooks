@@ -118,6 +118,9 @@ pub struct HookEmitterBuilder {
     pub(super) notifier: Option<Box<Notifier>>,
     pub(super) sink: Option<Arc<Sink>>,
     pub(super) record_buffer_limit: Option<Option<u64>>,
+    /// The redactor, notifier and any custom identity provider run in another language;
+    /// see [`super::hosted`].
+    pub(super) hosted_seams: bool,
 }
 
 impl Default for HookEmitterBuilder {
@@ -138,6 +141,7 @@ impl Default for HookEmitterBuilder {
             notifier: None,
             sink: None,
             record_buffer_limit: None,
+            hosted_seams: false,
         }
     }
 }

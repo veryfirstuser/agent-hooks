@@ -117,7 +117,7 @@ impl HookEmitter {
         gate(point, &raw).map_err(invalid)
     }
 
-    fn settle(
+    async fn settle(
         &self,
         point: InterceptionPoint,
         i: usize,
@@ -144,10 +144,13 @@ impl HookEmitter {
                         reason: cause,
                         point,
                     };
-                    if matches!(
-                        catch_unwind(AssertUnwindSafe(|| notify(&notice))),
-                        Ok(Ok(()))
-                    ) {
+                    let notified = if self.config.hosted_seams {
+                        super::hosted::notify(&notice).await
+                    } else {
+                        catch_unwind(AssertUnwindSafe(|| notify(&notice)))
+                            .unwrap_or(Err(WireError("control-failure notifier panicked")))
+                    };
+                    if notified.is_ok() {
                         v = HookVerdict::substitute(&notice.message);
                         substituted_for = Some(notice.reason);
                     }
@@ -187,13 +190,14 @@ impl HookEmitter {
             let results = join_all(bindings.iter().map(|b| self.call(point, state, b))).await;
             // Completion order never determines notification, tie-breaking or record order.
             for (i, (b, r)) in bindings.iter().zip(results).enumerate() {
-                let (v, slot) = self.settle(point, i, b, r);
+                let (v, slot) = self.settle(point, i, b, r).await;
                 pool.push(v);
                 out.slots.push(slot);
             }
         } else {
             for (i, b) in bindings.iter().enumerate() {
-                let (v, slot) = self.settle(point, i, b, self.call(point, state, b).await);
+                let result = self.call(point, state, b).await;
+                let (v, slot) = self.settle(point, i, b, result).await;
                 out.slots.push(slot);
                 if v.decision == Decision::Transform {
                     match self.fold(point, state, &v) {

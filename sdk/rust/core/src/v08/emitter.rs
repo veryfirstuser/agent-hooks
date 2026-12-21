@@ -135,11 +135,22 @@ impl HookEmitter {
             .collect()
     }
 
-    pub(super) fn identity(
+    pub(super) async fn identity(
         &self,
         point: InterceptionPoint,
         request: &Json,
     ) -> WireResult<Option<String>> {
+        if self.config.hosted_seams
+            && self
+                .provider_name
+                .as_deref()
+                .is_some_and(|name| name != "jcs-sha256")
+        {
+            return super::hosted::identity(point, request)
+                .await
+                .map(Some)
+                .map_err(|_| WireError("custom identity provider failed"));
+        }
         self.config
             .provider
             .as_ref()
@@ -237,8 +248,10 @@ impl HookEmitter {
             ),
             Some(point) => {
                 let active = self.active(point);
-                let initial =
-                    validate_request(point, &state).and_then(|()| self.identity(point, &state));
+                let initial = match validate_request(point, &state) {
+                    Ok(()) => self.identity(point, &state).await,
+                    Err(e) => Err(e),
+                };
                 match initial {
                     Err(e) => (
                         active.len(),
@@ -260,7 +273,7 @@ impl HookEmitter {
             (Some(point), Some(_))
                 if self.config.mode != Mode::EvaluateOnly && outcome.transformed =>
             {
-                match self.identity(point, &state) {
+                match self.identity(point, &state).await {
                     Ok(id) => id,
                     Err(e) => {
                         if outcome.verdict.decision != Decision::Deny {

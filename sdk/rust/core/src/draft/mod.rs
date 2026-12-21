@@ -29,6 +29,8 @@ mod declaration;
 #[path = "../v08/emitter.rs"]
 mod emitter;
 mod generated;
+#[path = "../v08/hosted.rs"]
+mod hosted;
 #[path = "../v08/record.rs"]
 mod record;
 #[path = "../v08/verdict.rs"]
@@ -52,6 +54,8 @@ pub use declaration::{
 pub use emitter::{EmitResult, HookEmitter, RawEmitResult, INVALID_ENVELOPE_POINT};
 pub use generated::Mode as EnforcementMode;
 pub use generated::*;
+#[doc(hidden)] // For this repository's language bindings; not a stable API.
+pub use hosted::{CallOutcome, HostedEmission, HostedEmitter, HostedLoadError};
 pub use verdict::HookVerdict;
 pub use wire::{
     check_raw_safe_integers, is_valid_rfc3339_datetime, parse_strict_safe_int, Json,

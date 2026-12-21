@@ -85,13 +85,17 @@ impl HookEmitter {
             )
         };
         let presented = match &self.config.redactor {
+            Some(_) if self.config.hosted_seams => match super::hosted::redact(state).await {
+                Ok(view) => view,
+                Err(_) => return Some(failed(None)),
+            },
             Some(redact) => match catch_unwind(AssertUnwindSafe(|| redact(state.clone()))) {
                 Ok(Ok(view)) => view,
                 _ => return Some(failed(None)),
             },
             None => state.clone(),
         };
-        let identity = match self.identity(point, &presented) {
+        let identity = match self.identity(point, &presented).await {
             Ok(id) => id,
             Err(_) => {
                 return Some(HookVerdict::failure(

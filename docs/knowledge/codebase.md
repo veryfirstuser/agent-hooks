@@ -43,6 +43,9 @@ Consequences:
   `WireValidator`, `HookEmitter.Dispatch`, `Declarations`).
 - Inside Rust, the default API and `v08/` are separate implementations of many of
   the same concerns. Check whether a fix belongs in both.
+- `core/src/hosted.rs` (feature `hosted`) exposes that runtime to other languages as JSON
+  steps: the runtime says which user code to run, the binding runs it and reports back. The
+  binding owns scheduling and deadlines, the runtime owns every rule.
 - `v08/` and `draft/` share every runtime file, so a fix in `v08/*.rs` reaches both. Only
   `edition.rs` and `generated/` differ.
 - The FFI, and so Python, TypeScript and Go, does not expose the `v08`

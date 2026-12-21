@@ -781,6 +781,7 @@ pub struct HostRegistry {
     notifier: Option<Arc<SharedNotifier>>,
     sink: Option<Arc<SharedSink>>,
     timer: Option<Arc<TimeoutTimer>>,
+    hosted_seams: bool,
 }
 
 impl Default for HostRegistry {
@@ -867,6 +868,7 @@ impl HostRegistry {
             notifier: None,
             sink: None,
             timer: None,
+            hosted_seams: false,
         }
     }
 
@@ -877,6 +879,30 @@ impl HostRegistry {
             allow_ctk_kinds: true,
             ..Self::new(surface)
         }
+    }
+
+    pub(super) fn with_hosted_seams(mut self) -> Self {
+        self.hosted_seams = true;
+        self
+    }
+
+    pub(super) fn add_boxed_managed_kind<F>(
+        mut self,
+        kind: String,
+        factory: F,
+    ) -> Result<Self, RegistryError>
+    where
+        F: Fn(&BindingDefinition) -> Box<RawHandler> + Send + Sync + 'static,
+    {
+        self.insert_kind(
+            kind,
+            KindRegistration {
+                factory: KindFactory::SyncRaw(Arc::new(move |def| Ok(factory(def)))),
+                validate_config: None,
+                managed: true,
+            },
+        )?;
+        Ok(self)
     }
 
     pub fn surface(&self) -> &HostSurface {
@@ -1659,6 +1685,7 @@ fn finalize_emitter(
     resolved: ResolvedDeclaration,
     registry: &HostRegistry,
 ) -> Result<HookEmitter, DeclarationError> {
+    builder.hosted_seams = registry.hosted_seams;
     if let Some(notifier) = &registry.notifier {
         let notifier = notifier.clone();
         builder = builder.with_on_control_failure(move |notice| notifier(notice));
