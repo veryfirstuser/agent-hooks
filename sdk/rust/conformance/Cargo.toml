@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-agent-hooks-sdk = { path = "../core", features = ["v08", "draft", "tokio-timeout"] }
+agent-hooks-sdk = { path = "../core", features = ["hosted", "tokio-timeout"] }
 async-trait.workspace = true
 futures-util.workspace = true
 serde.workspace = true

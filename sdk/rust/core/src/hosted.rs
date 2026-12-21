@@ -6,6 +6,8 @@
 //!
 //! See `v08/hosted.rs` for how an emission is driven.
 
+pub mod ctk;
+
 use crate::ffi_surface::FfiError;
 use crate::{draft, v08};
 

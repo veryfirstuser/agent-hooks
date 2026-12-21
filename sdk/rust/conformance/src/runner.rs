@@ -85,7 +85,6 @@ pub async fn run_vector(v: &Vector) -> Result<Status> {
                     final_output: Value::Null,
                     tool_invocations: vec![],
                     skill_loads: vec![],
-                    model_inputs: vec![],
                     emitted_records: vec![],
                 },
                 observed,

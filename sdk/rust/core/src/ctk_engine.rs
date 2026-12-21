@@ -67,6 +67,30 @@ fn lookup<'a>(root: &'a Value, dotted: &str) -> Option<&'a Value> {
     Some(cur)
 }
 
+/// [`lookup`] for a caller that replaces the value.
+#[cfg(feature = "hosted")]
+pub(crate) fn lookup_mut<'a>(root: &'a mut Value, dotted: &str) -> Option<&'a mut Value> {
+    let pointer: String = dotted
+        .split(['.', '['])
+        .map(|token| format!("/{}", token.trim_end_matches(']')))
+        .collect();
+    root.pointer_mut(&pointer)
+}
+
+/// The first rule of an `interceptor_script` that applies to `ctx`.
+#[cfg(feature = "hosted")]
+pub(crate) fn matching_rule<'a>(rules: &'a [Value], ctx: &Value) -> Option<&'a Value> {
+    rules
+        .iter()
+        .find(|rule| rule.get("at") == ctx.get(IP) && rule_matches(rule, ctx))
+}
+
+/// Whether a script rule's `match` predicates hold for `ctx`.
+#[cfg(feature = "hosted")]
+pub(crate) fn rule_matches(rule: &Value, ctx: &Value) -> bool {
+    matches(ctx, rule.get("match").and_then(Value::as_object))
+}
+
 fn matches(ctx: &Value, predicates: Option<&Map<String, Value>>) -> bool {
     match predicates {
         None => true,
@@ -246,6 +270,9 @@ pub struct VectorResult {
     pub failures: Vec<String>,
 }
 
+type Validate<'a> = dyn Fn(&Value) -> Result<(), String> + 'a;
+
+/// The 0.1 envelope check, as failures.
 fn validate_required(ctx: &Value, failures: &mut Vec<String>) {
     let ip = ctx.get(IP).and_then(Value::as_str).unwrap_or("<missing>");
     let obj = match ctx.as_object() {
@@ -269,7 +296,12 @@ fn validate_required(ctx: &Value, failures: &mut Vec<String>) {
     }
 }
 
-fn assert_interceptions(expect: &Value, recorded: &[Value], failures: &mut Vec<String>) {
+fn assert_interceptions(
+    expect: &Value,
+    recorded: &[Value],
+    validate: Option<&Validate>,
+    failures: &mut Vec<String>,
+) {
     let expected = expect["interceptions"]
         .as_array()
         .cloned()
@@ -321,7 +353,14 @@ fn assert_interceptions(expect: &Value, recorded: &[Value], failures: &mut Vec<S
             .and_then(Value::as_bool)
             .unwrap_or(true)
         {
-            validate_required(r, failures);
+            match validate {
+                None => validate_required(r, failures),
+                Some(validate) => {
+                    if let Err(detail) = validate(r) {
+                        failures.push(format!("context fails its request schema: {detail}"));
+                    }
+                }
+            }
         }
         let ip = e.get(IP).and_then(Value::as_str).unwrap_or("");
         if let Some(preds) = e.get("context").and_then(Value::as_object) {
@@ -474,6 +513,24 @@ fn assert_record(expect: &Value, rr: &RunRecord, failures: &mut Vec<String>) {
                 .any(|inv| inv.get("name").and_then(Value::as_str) == Some(name))
             {
                 failures.push(format!("tool {name:?} was invoked but MUST NOT be"));
+            }
+        }
+    }
+}
+
+/// `expect.skill_loads` and `expect.skill_not_loaded`, against the loads the mock loader
+/// performed, in order.
+#[cfg(feature = "hosted")]
+fn assert_skill_loads(expect: &Value, loads: &[Value], failures: &mut Vec<String>) {
+    if let Some(want) = expect.get("skill_loads").and_then(Value::as_array) {
+        if loads != want.as_slice() {
+            failures.push(format!("skill_loads == {:?}, want {want:?}", loads));
+        }
+    }
+    if let Some(not_loaded) = expect.get("skill_not_loaded").and_then(Value::as_array) {
+        for name in not_loaded {
+            if loads.iter().any(|load| load.get("name") == Some(name)) {
+                failures.push(format!("skill {name} was loaded but MUST NOT be"));
             }
         }
     }
@@ -736,6 +793,33 @@ pub fn should_skip(vector: &Value, harness_caps: &[&str]) -> Option<String> {
 /// order. Returns a [`VectorResult`] with `status` = `"pass"` or
 /// `"fail"`.
 pub fn assert_vector(vector: &Value, recorded: &[Value], rr: &RunRecord) -> VectorResult {
+    assert_vector_as(vector, recorded, rr, None)
+}
+
+/// [`assert_vector`] for a version whose requests `validate` checks. 0.8 and the draft have
+/// no `sequence` member, so their contexts are not checked for one.
+#[cfg(feature = "hosted")]
+pub(crate) fn assert_vector_with(
+    vector: &Value,
+    recorded: &[Value],
+    rr: &RunRecord,
+    skill_loads: &[Value],
+    validate: impl Fn(&Value) -> Result<(), String>,
+) -> VectorResult {
+    let mut result = assert_vector_as(vector, recorded, rr, Some(&validate));
+    assert_skill_loads(&vector["expect"], skill_loads, &mut result.failures);
+    if !result.failures.is_empty() {
+        result.status = "fail";
+    }
+    result
+}
+
+fn assert_vector_as(
+    vector: &Value,
+    recorded: &[Value],
+    rr: &RunRecord,
+    validate: Option<&Validate>,
+) -> VectorResult {
     let id = vector["id"].as_str().unwrap_or("").to_owned();
     let title = vector["title"].as_str().unwrap_or("").to_owned();
     let part = vector
@@ -755,12 +839,14 @@ pub fn assert_vector(vector: &Value, recorded: &[Value], rr: &RunRecord) -> Vect
             failures,
         };
     }
-    assert_interceptions(&vector["expect"], recorded, &mut failures);
+    assert_interceptions(&vector["expect"], recorded, validate, &mut failures);
     assert_record(&vector["expect"], rr, &mut failures);
     assert_records(&vector["expect"], rr, &mut failures);
     assert_host_messages(&vector["expect"], rr, &mut failures);
     assert_model_input(&vector["expect"], recorded, &mut failures);
-    assert_sequence(recorded, &mut failures);
+    if validate.is_none() {
+        assert_sequence(recorded, &mut failures);
+    }
     assert_identities(&vector["expect"], rr, &mut failures);
 
     VectorResult {

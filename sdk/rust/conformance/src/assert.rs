@@ -270,8 +270,12 @@ impl Expect {
             }
         }
         for needle in &self.model_input_must_not_contain {
-            if run.model_inputs.iter().any(|m| m.contains(needle)) {
-                return Err(format!("a model input contains {needle:?}").into());
+            for (raw, context) in observed.interceptions.iter().zip(&contexts) {
+                if context["interception_point"] == "pre_model_call"
+                    && raw.as_raw_str().contains(needle)
+                {
+                    return Err(format!("a model input contains {needle:?}").into());
+                }
             }
         }
         let mut records = observed.records.iter();

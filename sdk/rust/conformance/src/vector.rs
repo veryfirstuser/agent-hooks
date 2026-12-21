@@ -4,7 +4,7 @@ use super::sdk::{
     Capability, CompositionProfile, ConflictResolution, InterceptionPoint, Mode, OnApproval,
 };
 use super::{assert::Expect, Result};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer};
 use serde_json::{value::RawValue, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -22,6 +22,14 @@ pub(crate) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     T::deserialize(d).map(Some)
 }
 
+/// Keeps the scenario's JSON text, after checking that the shared agent accepts it.
+fn scenario<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Raw, D::Error> {
+    let text = Raw::deserialize(d)?;
+    serde_json::from_str::<agent_hooks::hosted::ctk::Scenario>(text.get())
+        .map_err(serde::de::Error::custom)?;
+    Ok(text)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Vector {
@@ -35,7 +43,8 @@ pub struct Vector {
     _part: Option<String>,
     #[serde(default)]
     pub(crate) capabilities: Vec<Capability>,
-    pub(crate) scenario: Scenario,
+    #[serde(deserialize_with = "scenario")]
+    pub(crate) scenario: Raw,
     pub(crate) host_declaration: Option<Raw>,
     // Schema-test annotations, not instructions to the SDK to reject a document or verdict.
     #[serde(rename = "host_declaration_invalid")]
@@ -98,75 +107,6 @@ pub(crate) struct Composition {
     pub on_approval: Option<OnApproval>,
     pub on_disagreement: Option<ConflictResolution>,
     pub on_transform_conflict: Option<ConflictResolution>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Scenario {
-    pub input: Raw,
-    #[serde(default)]
-    pub tools: Vec<Tool>,
-    #[serde(default)]
-    pub skills: Vec<Skill>,
-    /// Loads the host performs on its own account, before the first model call.
-    #[serde(default)]
-    pub skill_loads: Vec<SkillLoad>,
-    pub model_script: Vec<ModelStep>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Tool {
-    pub name: String,
-    #[serde(rename = "schema")]
-    _schema: Option<Raw>,
-    pub behavior: Vec<Behavior>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Skill {
-    pub name: String,
-    pub behavior: Vec<Behavior>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct SkillLoad {
-    pub id: String,
-    pub name: String,
-    pub args: Raw,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Behavior {
-    pub when_args: Option<Value>,
-    #[serde(rename = "return")]
-    pub value: Raw,
-    #[serde(default)]
-    pub is_error: bool,
-    /// Tools only: the skill this invocation loads with args `{}`. The skill result
-    /// replaces `value`.
-    pub loads_skill: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ModelStep {
-    pub respond: ModelResponse,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ModelResponse {
-    pub content: Raw,
-    pub tool_calls: Vec<Raw>,
-    pub finish_reason: String,
-    #[serde(skip_serializing)]
-    pub stream: Option<Vec<String>>,
-    #[serde(default, skip_serializing)]
-    pub stream_truncated: bool,
 }
 
 #[derive(Clone, Deserialize)]
