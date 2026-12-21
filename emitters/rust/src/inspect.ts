@@ -1023,8 +1023,9 @@ export function inspectContracts(program: Program): ContractGraph {
   }
   for (const [name, iface] of namespace.interfaces) {
     if (!isInterceptorInterface(name) && name !== "ApprovalResolver") {
-      return fail(name, "unsupported interface");
+      return fail(name, "unsupported interface; expected Interceptor, <Group>Interceptor or ApprovalResolver");
     }
+    if (iface.operations.size === 0) return fail(name, "interface has no operations");
     const operations = [...iface.operations.values()].map((op) => {
       const [parameter] = op.parameters.properties.values();
       if (op.parameters.properties.size !== 1 || parameter.optional || isTemplateDeclaration(op)) {

@@ -675,6 +675,30 @@ fn assert_host_messages(expect: &Value, rr: &RunRecord, failures: &mut Vec<Strin
     }
 }
 
+/// `expect.model_input_must_not_contain` (§6.1): no needle appears in
+/// any recorded `pre_model_call` context. Holds when there is none.
+fn assert_model_input(expect: &Value, recorded: &[Value], failures: &mut Vec<String>) {
+    let Some(needles) = expect
+        .get("model_input_must_not_contain")
+        .and_then(Value::as_array)
+    else {
+        return;
+    };
+    for context in recorded
+        .iter()
+        .filter(|c| c.get(IP).and_then(Value::as_str) == Some("pre_model_call"))
+    {
+        let serialized = serde_json::to_string(context).unwrap_or_default();
+        for n in needles.iter().filter_map(Value::as_str) {
+            if serialized.contains(n) {
+                failures.push(format!(
+                    "pre_model_call: context contains {n:?}, which MUST NOT reach the model"
+                ));
+            }
+        }
+    }
+}
+
 fn assert_sequence(recorded: &[Value], failures: &mut Vec<String>) {
     let seq: Vec<i64> = recorded
         .iter()
@@ -735,6 +759,7 @@ pub fn assert_vector(vector: &Value, recorded: &[Value], rr: &RunRecord) -> Vect
     assert_record(&vector["expect"], rr, &mut failures);
     assert_records(&vector["expect"], rr, &mut failures);
     assert_host_messages(&vector["expect"], rr, &mut failures);
+    assert_model_input(&vector["expect"], recorded, &mut failures);
     assert_sequence(recorded, &mut failures);
     assert_identities(&vector["expect"], rr, &mut failures);
 
@@ -906,6 +931,47 @@ mod tests {
         assert_eq!(r.status, "fail");
         assert!(
             r.failures.iter().any(|f| f.contains("has no outcome")),
+            "{:?}",
+            r.failures
+        );
+    }
+
+    #[test]
+    fn model_input_must_not_contain_covers_every_model_call() {
+        let vector = json!({
+            "id": "T", "title": "t",
+            "expect": {
+                "sequence_strict": false,
+                "interceptions": [],
+                "model_input_must_not_contain": ["DISCARDED"],
+                "run_outcome": "completed"
+            }
+        });
+        let context = |point: &str, sequence: i64, content: &str| {
+            json!({
+                "interception_point": point, "sequence": sequence,
+                "messages": [{"role": "user", "content": content}]
+            })
+        };
+        // A run that never reaches the model satisfies the assertion.
+        for clean in [
+            vec![],
+            vec![
+                context("post_skill_load", 0, "DISCARDED"),
+                context("pre_model_call", 1, "clean"),
+            ],
+        ] {
+            let r = assert_vector(&vector, &clean, &rr_with("completed", None));
+            assert_eq!(r.status, "pass", "{:?}", r.failures);
+        }
+        let leaky = [
+            context("pre_model_call", 0, "clean"),
+            context("pre_model_call", 1, "DISCARDED"),
+        ];
+        let r = assert_vector(&vector, &leaky, &rr_with("completed", None));
+        assert_eq!(r.status, "fail");
+        assert!(
+            r.failures.iter().any(|f| f.contains("MUST NOT reach")),
             "{:?}",
             r.failures
         );

@@ -3,7 +3,7 @@
 **Date:** 2026-12-21
 **Analyzed at:** commit `4be0615`
 
-## Status: Open
+## Status: Fixed
 ## Priority: P3 (proposed, not triaged)
 ## Component: draft conformance vectors
 ## Category: test gap
@@ -36,4 +36,15 @@ and Go tests.
 
 ## Done when
 
-- [ ] A host that returns the original content fails the new vector.
+- [x] A host that returns the original content fails the new vector.
+
+## Resolution
+
+Fixed on 2026-12-21 (not yet committed).
+
+- Added `AH-CTK-203`. It expects the replacement in `tool_result.value`, and the original in
+  neither `post_tool_call` nor any `pre_model_call`.
+- The draft skip lists in the Rust, Python, TypeScript and Go tests include it.
+- **Proof:** the vector validates against the grammar. A scratch test showed that the runner
+  flags the original text in a model call. As with the other skill vectors, no host has run
+  it yet.

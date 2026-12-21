@@ -1,0 +1,159 @@
+{
+  "id": "AH-CTK-203",
+  "title": "skill content replaced at post_skill_load is what the tool result carries when a tool call loads the skill",
+  "spec_clause": "3.1, 5.1.2.4, 5.2.8",
+  "introduced_in": "draft",
+  "part": "skill_loads",
+  "capabilities": [
+    "model_calls",
+    "tool_calls",
+    "skill_loads"
+  ],
+  "scenario": {
+    "input": {
+      "content": "fill in the form",
+      "role": "user"
+    },
+    "skills": [
+      {
+        "name": "pdf-forms",
+        "behavior": [
+          {
+            "return": "PDF-FORMS-SKILL-CONTENT"
+          }
+        ]
+      }
+    ],
+    "skill_loads": [],
+    "model_script": [
+      {
+        "respond": {
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "tc-1",
+              "name": "load_skill",
+              "args": {
+                "skill": "pdf-forms"
+              }
+            }
+          ],
+          "finish_reason": "tool_calls"
+        }
+      },
+      {
+        "respond": {
+          "content": "done",
+          "tool_calls": [],
+          "finish_reason": "stop"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "load_skill",
+        "behavior": [
+          {
+            "loads_skill": "pdf-forms",
+            "return": "UNDELIVERED-SENTINEL"
+          }
+        ]
+      }
+    ]
+  },
+  "interceptor_script": [
+    {
+      "at": "post_skill_load",
+      "return": {
+        "verdict": {
+          "decision": "transform",
+          "reason": "ctk:skill_redacted",
+          "transform": {
+            "value": "REDACTED-SKILL"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "sequence_strict": true,
+    "interceptions": [
+      {
+        "interception_point": "agent_startup"
+      },
+      {
+        "interception_point": "input"
+      },
+      {
+        "interception_point": "pre_model_call"
+      },
+      {
+        "interception_point": "post_model_call"
+      },
+      {
+        "interception_point": "pre_tool_call"
+      },
+      {
+        "interception_point": "pre_skill_load"
+      },
+      {
+        "interception_point": "post_skill_load",
+        "context": {
+          "skill_result.value": "PDF-FORMS-SKILL-CONTENT"
+        }
+      },
+      {
+        "interception_point": "post_tool_call",
+        "context": {
+          "tool_result.value": "REDACTED-SKILL",
+          "tool_result.is_error": false
+        },
+        "context_must_not_contain": [
+          "PDF-FORMS-SKILL-CONTENT"
+        ]
+      },
+      {
+        "interception_point": "pre_model_call",
+        "context_must_contain": [
+          "REDACTED-SKILL"
+        ]
+      },
+      {
+        "interception_point": "post_model_call"
+      },
+      {
+        "interception_point": "output"
+      },
+      {
+        "interception_point": "agent_shutdown"
+      }
+    ],
+    "skill_loads": [
+      {
+        "name": "pdf-forms",
+        "args": {}
+      }
+    ],
+    "tool_invocations": [
+      {
+        "name": "load_skill",
+        "args": {
+          "skill": "pdf-forms"
+        }
+      }
+    ],
+    "run_outcome": "completed",
+    "model_input_must_not_contain": [
+      "PDF-FORMS-SKILL-CONTENT"
+    ],
+    "records": [
+      {
+        "interception_point": "post_skill_load",
+        "assert": {
+          "verdict.decision": "transform",
+          "verdict.reason": "ctk:skill_redacted"
+        }
+      }
+    ]
+  }
+}

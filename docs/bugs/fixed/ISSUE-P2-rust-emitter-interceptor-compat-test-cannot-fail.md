@@ -3,7 +3,7 @@
 **Date:** 2026-12-21
 **Analyzed at:** commit `4be0615`
 
-## Status: Open
+## Status: Fixed
 ## Priority: P2 (proposed, not triaged)
 ## Component: Rust emitter tests
 ## Category: test gap
@@ -34,5 +34,14 @@ Add a second struct that implements only the eight original hooks, and assert
 
 ## Done when
 
-- [ ] The test passes on the current emitter.
-- [ ] It fails when `Interceptor` is made to require a skill hook.
+- [x] The test passes on the current emitter.
+- [x] It fails when `Interceptor` is made to require a skill hook.
+
+## Resolution
+
+Fixed on 2026-12-21 (not yet committed).
+
+- `sdk/rust/scripts/generate.test.mjs` has a second type, `EightHooks`, that implements only
+  the original eight hooks. `Interceptor` is now asserted on that type.
+- **Proof:** in a scratch copy, the Rust emitter was changed so that `Interceptor` also
+  requires the skill hooks. The test failed: `EightHooks: Interceptor` is not satisfied.

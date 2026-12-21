@@ -415,6 +415,11 @@ model Expect {
   skill_not_loaded?: string[];
 
   /**
+   * Substrings that MUST NOT appear in any recorded pre_model_call context. It also holds when no pre_model_call was emitted, so it suits a run that a host's posture may end early. Same needle caveat as context_must_contain.
+   */
+  model_input_must_not_contain?: string[];
+
+  /**
    * Substrings that MUST each appear in at least one entry of RunRecord.host_messages, the host messages the harness reports the host delivered to the principal during the run, in order (§6.3.1 principal notification: a continuation must name the binding and the host_error:* reason and say the action continued). Same needle caveat as context_must_contain. A vector that omits it asserts nothing about host messages.
    */
   host_messages_must_contain?: string[];

@@ -546,6 +546,13 @@
                     },
                     "description": "Skills the mock skill loader MUST NOT have loaded."
                 },
+                "model_input_must_not_contain": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Substrings that MUST NOT appear in any recorded pre_model_call context. It also holds when no pre_model_call was emitted, so it suits a run that a host's posture may end early. Same needle caveat as context_must_contain."
+                },
                 "host_messages_must_contain": {
                     "type": "array",
                     "items": {

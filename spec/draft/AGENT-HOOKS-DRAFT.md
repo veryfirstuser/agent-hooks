@@ -153,7 +153,7 @@ not a security certification.
 | **Verdict** | The decision content of a `HooksResponse`: `allow`, `deny`, or (where permitted) `transform`, with its decision metadata |
 | **Action** | The host operation immediately following a `pre_*` interception point or immediately preceding a `post_*` interception point (a model call, a tool invocation, a skill load, emitting output). |
 | **Skill** | A named package of instructions, optionally with supporting files, that a host makes available to an agent and loads into its context when needed. |
-| **Skill load** | The host reading a skill's content so that it enters the agent's context, whatever triggered it: the model, a user, or the host itself. Listing a skill's name or description is not a load. |
+| **Skill load** | Reading a skill's content, through any load path the host provides, so that it enters the agent's context. The model, a user, or the host itself can trigger it. §3.2 defines load paths. Listing a skill's name or description is not a load. |
 | **Permit verdict** | A verdict whose `decision` is `allow` or `transform`. |
 | **Block verdict** | A verdict whose `decision` is `deny` (with or without an `approval` block). |
 | **Liftable deny** | A `deny` verdict carrying an `approval` block (§5.1): denied as-is, unless the approval seam resolves to a permit. |
@@ -229,9 +229,19 @@ capabilities to the CTK per §13.2 and MUST still emit `agent_startup`, `input`,
 
 A host that emits the skill points declares the capability `skill_loads` (§13.1)
 and MUST emit them for every skill load it performs, not only loads the model
-requests. Files an agent reads later, including a skill's supporting files, are
-ordinary tool calls. A general-purpose tool that happens to read a skill's files
-is a skill load only when the host treats it as one.
+requests. A load path is any way the host provides to load a skill:
+
+- a dedicated tool, a user command, or the host's own logic; or
+- a file that the host's instructions, skill listing or tool descriptions direct
+  the model to read in order to load the skill. Each read of that file by a tool
+  call is a skill load, even when the tool is a general-purpose one. The skill
+  pair nests inside the tool pair (§3.1), and `skill_load.name` is the name under
+  which the host presents the skill.
+
+Any other file read is an ordinary tool call and not a skill load. This includes
+a skill's supporting files, and a skill file that the host did not direct the
+model to read. A host that cannot recognize loads on one of its load paths MUST
+NOT declare `skill_loads`.
 
 Before a host adds the skill points to its surface, each binding that applies at
 them needs to support them (§4.5). A skill point with no binding denies every

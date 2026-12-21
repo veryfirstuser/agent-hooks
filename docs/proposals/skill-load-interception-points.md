@@ -144,9 +144,13 @@ summarizes it.
 | `pre_skill_load` | Immediately before each load | `skill_load.{id,name,args}` | `skill_load.args` |
 | `post_skill_load` | After the load completes or fails, before the content enters the context | the same, plus `skill_result.{value,is_error}` | `skill_result.value` |
 
-- **Skill load (§2):** the host reads a skill's content so that it enters the
-  agent's context, whatever triggered it: the model, a user or the host. Listing
-  a name or description is not a load. Files read later are ordinary tool calls.
+- **Skill load (§2, §3.2):** a skill's content is read through a load path the host
+  provides, so that it enters the agent's context, whatever triggered it. If the
+  host directs the model to a file as the way to load a skill, each read of that
+  file is a load, even with a general-purpose tool. Any other file read is an
+  ordinary tool call, supporting files included. Listing a name or description is
+  not a load. A host that cannot recognize loads on one of its load paths must not
+  declare `skill_loads`.
 - **Pairing (§3.1):** exactly one `post_skill_load` follows each `pre_skill_load`
   with the same `skill_load.id`, unless the load is blocked. The host creates the
   `id`, because a load by a user or the host has no model-supplied one.
@@ -406,7 +410,7 @@ constrains the order of work.
 | --- | --- |
 | Draft spec text, TypeSpec, schemas, examples, `REFERENCE.md` | Written |
 | Both emitters accept several interceptor interfaces | Written. The generated C# and Rust 0.8 contracts are unchanged |
-| Vectors `AH-CTK-190` to `AH-CTK-202` | Written. Every SDK skips them |
+| Vectors `AH-CTK-190` to `AH-CTK-203` | Written. Every SDK skips them |
 | Runtime support in any SDK | Not started |
 
 Constraints on the runtime work:
@@ -425,7 +429,7 @@ Constraints on the runtime work:
 
 ## Conformance and tests
 
-The draft suite gains `AH-CTK-190` to `AH-CTK-202`, gated on `skill_loads`.
+The draft suite gains `AH-CTK-190` to `AH-CTK-203`, gated on `skill_loads`.
 
 | Case | Expected result |
 | --- | --- |
@@ -433,23 +437,14 @@ The draft suite gains `AH-CTK-190` to `AH-CTK-202`, gated on `skill_loads`.
 | `deny` at `pre_skill_load` | No load, no `post_skill_load`, recorded reason |
 | `deny` at `post_skill_load` | Content absent from the next model call |
 | `transform` at each point | Loader receives the new args; only the new content enters the context; identity changes |
-| Interceptor raises at each point | `host_error:interceptor_failed` |
-| Load made by a tool call | Skill pair nested in the tool pair; denied content absent from the tool result |
+| Interceptor raises at each point | `host_error:interceptor_failed`; content that was loaded never reaches the model |
+| Load made by a tool call | Skill pair nested in the tool pair; denied or replaced content absent from the tool result |
 | Approval of a liftable `deny` | The skill loads |
 | Load error | `post_skill_load` with `is_error: true` |
 | Skill point with no binding | `host_error:no_interceptor`, no load |
 | Surface with one skill point | Refused as `declaration_error:inconsistent` |
 
-Known gaps in this coverage:
-
-- [`AH-CTK-196` does not check that content is discarded](../bugs/open/ISSUE-P2-conformance-ctk-196-does-not-check-discard.md)
-  when an interceptor raises at `post_skill_load`. A host that fails open there
-  passes.
-- [No vector covers a `transform` at `post_skill_load` inside a tool call](../bugs/open/ISSUE-P3-conformance-no-vector-for-transformed-skill-in-tool-result.md).
-- [The test that protects `Interceptor` cannot fail](../bugs/open/ISSUE-P2-rust-emitter-interceptor-compat-test-cannot-fail.md),
-  and the
-  [C# emitter change has no test](../bugs/open/ISSUE-P3-csharp-emitter-interceptor-groups-untested-and-lax.md).
-- No vector has run against a host, so the vectors themselves are unproven.
+Known gap: no vector has run against a host, so the vectors themselves are unproven.
 
 ## Questions for reviewers
 
@@ -468,12 +463,8 @@ Design questions:
 
 Unresolved spec text, each with a proposed answer in its bug file:
 
-6. [What counts as a load through a general-purpose tool?](../bugs/open/ISSUE-P2-spec-skill-load-definition-ambiguous.md)
-   The draft says "when the host treats it as one", which two hosts can read
-   differently. Until this is settled, the first goal holds only for the load
-   paths a host chooses to treat as loads.
-7. [What is the tool result when one tool call loads several skills and only some are denied?](../bugs/open/ISSUE-P3-spec-tool-call-with-several-skill-loads.md)
-8. [Is `post_tool_call` emitted when a host error denies a nested load on a `terminate` host?](../bugs/open/ISSUE-P3-spec-nested-skill-load-terminate-unclear.md)
+6. [What is the tool result when one tool call loads several skills and only some are denied?](../bugs/open/ISSUE-P3-spec-tool-call-with-several-skill-loads.md)
+7. [Is `post_tool_call` emitted when a host error denies a nested load on a `terminate` host?](../bugs/open/ISSUE-P3-spec-nested-skill-load-terminate-unclear.md)
 
 Before a pull request: the work must be
 [rebuilt as signed-off, single-topic commits](../bugs/open/ISSUE-P3-process-skill-change-not-ready-for-upstream.md),

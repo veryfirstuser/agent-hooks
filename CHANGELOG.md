@@ -167,7 +167,7 @@ version is refused as before.
 ## Unreleased specification
 
 - Breaking: add the interception points `pre_skill_load` and `post_skill_load`
-  around each skill load ([proposal](docs/proposals/P-XXX-skill-load-points.md)).
+  around each skill load ([proposal](docs/proposals/skill-load-interception-points.md)).
   Hosts that load skills declare the capability `skill_loads`; other hosts omit
   both points. The new operations are in a separate `SkillInterceptor` interface,
   so `Interceptor` is unchanged. No SDK implements the points yet.

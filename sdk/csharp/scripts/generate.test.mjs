@@ -135,8 +135,8 @@ test("runNodeCli always invokes process.execPath with shell:false and preserves 
   assert.deepEqual(JSON.parse(readFileSync(outFile, "utf8")), expectedArgs);
 });
 
-test("generateCSharpContracts regenerates tracked output for pinned edition in spaced checkout and refuses unowned files", (t) => {
-  const root = makeWorkspace(t, "agent-hooks-e2e-");
+/** A minimal checkout, in a path with spaces, whose C# SDK is pinned to `edition`. */
+function makeCheckout(root, edition) {
   const spacedRepo = join(root, "agent hooks checkout (1)");
   mkdirSync(join(spacedRepo, "spec"), { recursive: true });
   mkdirSync(join(spacedRepo, "emitters/csharp"), { recursive: true });
@@ -168,12 +168,18 @@ test("generateCSharpContracts regenerates tracked output for pinned edition in s
   const propsPath = join(spacedRepo, "sdk/csharp/Directory.Build.props");
   writeFileSync(
     propsPath,
-    readFileSync(propsPath, "utf8").replace(/<AgentHooksSpecVersion>[^<]+<\/AgentHooksSpecVersion>/, "<AgentHooksSpecVersion>0.8</AgentHooksSpecVersion>"),
+    readFileSync(propsPath, "utf8").replace(/<AgentHooksSpecVersion>[^<]+<\/AgentHooksSpecVersion>/, `<AgentHooksSpecVersion>${edition}</AgentHooksSpecVersion>`),
     "utf8",
   );
 
-  const specDest = join(spacedRepo, "spec/0.8");
-  cpSync(join(REPO_ROOT, "spec/0.8"), specDest, { recursive: true });
+  const specDest = join(spacedRepo, "spec", edition);
+  cpSync(join(REPO_ROOT, "spec", edition), specDest, { recursive: true });
+  return { spacedRepo, specDest };
+}
+
+test("generateCSharpContracts regenerates tracked output for pinned edition in spaced checkout and refuses unowned files", (t) => {
+  const root = makeWorkspace(t, "agent-hooks-e2e-");
+  const { spacedRepo, specDest } = makeCheckout(root, "0.8");
   const snapshotSpec = () => readdirSync(specDest, { recursive: true })
     .filter((entry) => statSync(join(specDest, entry)).isFile())
     .map((entry) => [entry, readFileSync(join(specDest, entry), "base64")]);
@@ -243,4 +249,43 @@ test("generateCSharpContracts regenerates tracked output for pinned edition in s
   assert.equal(cliRes.status, 0, `CLI invocation failed: ${cliRes.stderr}`);
   assert.ok(cliRes.stdout.includes("Generated C# contracts from spec/0.8 ->"));
   assert.deepEqual(snapshotSpec(), frozenSpec, "C# generation must not modify the released spec bundle");
+});
+
+test("the draft's interceptor groups get separate composites and invalid groups fail generation", (t) => {
+  const { spacedRepo, specDest } = makeCheckout(makeWorkspace(t, "agent-hooks-groups-"), "draft");
+  const { outputDir } = generateCSharpContracts({ repoRoot: spacedRepo });
+  const hooks = readFileSync(join(outputDir, "Hooks.g.cs"), "utf8");
+  const bases = (name) => hooks.match(new RegExp(`public interface ${name} : ([^;]+);`))?.[1].split(", ");
+  // IInterceptor must keep exactly these eight, or every implementer breaks.
+  assert.deepEqual(bases("IInterceptor"), [
+    "IAgentStartupHook", "IInputHook", "IPreModelCallHook", "IPostModelCallHook",
+    "IPreToolCallHook", "IPostToolCallHook", "IOutputHook", "IAgentShutdownHook",
+  ]);
+  assert.deepEqual(bases("ISkillInterceptor"), ["IPreSkillLoadHook", "IPostSkillLoadHook"]);
+  assert.ok(hooks.includes("for interceptors that handle pre_skill_load, post_skill_load."));
+
+  const operationsPath = join(specDest, "schema/src/operations.tsp");
+  const original = readFileSync(operationsPath, "utf8");
+  const tspCli = resolveCliEntry(spacedRepo, "@typespec/compiler", "tsp");
+  const postSkillLoad = /^  postSkillLoad\(.*\n/m;
+  assert.match(original, postSkillLoad);
+  const cases = [
+    ["missing operation", original.replace(postSkillLoad, ""), /Missing interceptor operation for InterceptionPoint\.PostSkillLoad/],
+    ["duplicate operation", `${original}\ninterface LateInterceptor {\n  late(request: OutputRequest): OutputHookResponse;\n}\n`, /Duplicate interceptor operation for InterceptionPoint\.Output/],
+    ["empty interface", `${original}\ninterface EmptyInterceptor {}\n`, /Interface EmptyInterceptor has no operations/],
+    ["unsupported interface", `${original}\ninterface Observer {\n  watch(request: OutputRequest): OutputHookResponse;\n}\n`, /Unsupported interface Observer; expected Interceptor, <Group>Interceptor or ApprovalResolver/],
+  ];
+  for (const [name, source, expected] of cases) {
+    writeFileSync(operationsPath, source, "utf8");
+    const result = spawnSync(
+      process.execPath,
+      [
+        tspCli, "compile", specDest, "--emit", join(spacedRepo, "emitters/csharp"),
+        "--option", `@agent-hooks/emitter-csharp.emitter-output-dir=${outputDir}`,
+      ],
+      { cwd: spacedRepo, shell: false, encoding: "utf8" },
+    );
+    assert.notEqual(result.status, 0, name);
+    assert.match(`${result.stdout}${result.stderr}`, expected, name);
+  }
 });

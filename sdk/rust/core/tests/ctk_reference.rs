@@ -33,7 +33,7 @@ const CAPABILITY_SKIPS: &[&str] = &[
 
 /// Draft-only skips: no SDK implements the skill points yet, so the
 /// reference harness does not declare skill_loads (§3.2).
-const DRAFT_SKILL_SKIPS: std::ops::RangeInclusive<u32> = 190..=202;
+const DRAFT_SKILL_SKIPS: std::ops::RangeInclusive<u32> = 190..=203;
 
 #[test]
 fn reference_declaration_uses_released_specification() {

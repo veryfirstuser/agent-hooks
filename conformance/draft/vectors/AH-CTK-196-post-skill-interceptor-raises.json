@@ -1,6 +1,6 @@
 {
   "id": "AH-CTK-196",
-  "title": "interceptor raises at post_skill_load: deny host_error:interceptor_failed and the content is discarded",
+  "title": "interceptor raises at post_skill_load: deny host_error:interceptor_failed and the content never reaches the model",
   "spec_clause": "6.1, 6.3, 13.1",
   "introduced_in": "draft",
   "part": "skill_loads",
@@ -83,6 +83,9 @@
         "continue": "completed",
         "terminate": "blocked"
       }
-    }
+    },
+    "model_input_must_not_contain": [
+      "PDF-FORMS-SKILL-CONTENT"
+    ]
   }
 }

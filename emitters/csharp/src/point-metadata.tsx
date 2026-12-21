@@ -161,6 +161,13 @@ export function resolvePointMetadata(program: Program): InterceptionPointsInfo {
   invariant(pointEnum && pointEnum.members.size > 0, "Missing or empty InterceptionPoint enum in AgentHooks namespace.");
 
   invariant(namespace.interfaces.get("Interceptor"), "Missing Interceptor interface in AgentHooks namespace.");
+  for (const iface of namespace.interfaces.values()) {
+    invariant(
+      isInterceptorInterface(iface) || iface.name === "ApprovalResolver",
+      `Unsupported interface ${iface.name}; expected Interceptor, <Group>Interceptor or ApprovalResolver.`,
+    );
+    invariant(iface.operations.size > 0, `Interface ${iface.name} has no operations.`);
+  }
   const operations = [...namespace.interfaces.values()]
     .filter(isInterceptorInterface)
     .flatMap((iface) => [...iface.operations.values()].map((operation) => ({ iface, operation })));

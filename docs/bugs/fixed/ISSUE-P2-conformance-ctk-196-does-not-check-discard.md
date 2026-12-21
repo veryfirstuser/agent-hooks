@@ -3,7 +3,7 @@
 **Date:** 2026-12-21
 **Analyzed at:** commit `4be0615`
 
-## Status: Open
+## Status: Fixed
 ## Priority: P2 (proposed, not triaged)
 ## Component: draft conformance vectors, CTK grammar
 ## Category: test gap
@@ -33,6 +33,21 @@ Until then, the title and `spec_clause` (§6.1) claim more than the vector tests
 
 ## Done when
 
-- [ ] A host that sends the content to the model fails the vector.
-- [ ] Correct `continue` and `terminate` hosts both pass.
-- [ ] `HARNESS.md` defines the new assertion.
+- [x] A host that sends the content to the model fails the vector.
+- [x] Correct `continue` and `terminate` hosts both pass.
+- [x] `HARNESS.md` defines the new assertion.
+
+## Resolution
+
+Fixed on 2026-12-21 (not yet committed).
+
+- New assertion `expect.model_input_must_not_contain`: a text appears in no
+  `pre_model_call`. It holds when there is none, so both postures fit. It is defined in
+  `vectors.tsp` and `HARNESS.md`, and implemented in the shared runner
+  (`sdk/rust/core/src/ctk_engine.rs`) that the Rust, Python, TypeScript and Go kits use.
+- `AH-CTK-196` uses it, and its title says what it checks.
+- **Proof:** the unit test `model_input_must_not_contain_covers_every_model_call`. A scratch
+  test also passed a leaking run and a clean run to the runner with this vector: only the
+  leak failed the new assertion.
+- **Not run:** a full host. No SDK supports skill loads yet, so every SDK skips the vector.
+  The C# runner covers only 0.8, which has no such assertion.

@@ -3,7 +3,7 @@
 **Date:** 2026-12-21
 **Analyzed at:** commit `4be0615`
 
-## Status: Open
+## Status: Fixed
 ## Priority: P3 (proposed, not triaged)
 ## Component: skill-load proposal
 ## Category: documentation
@@ -17,7 +17,7 @@ supports.
 
 ## Evidence
 
-All in `docs/proposals/P-XXX-skill-load-points.md`:
+All in `docs/proposals/skill-load-interception-points.md`:
 
 | Lines | Says | Actually |
 | --- | --- | --- |
@@ -34,4 +34,18 @@ All in `docs/proposals/P-XXX-skill-load-points.md`:
 
 ## Done when
 
-- [ ] All three statements match the draft spec.
+- [x] All three statements match the draft spec.
+
+## Resolution
+
+Fixed on 2026-12-21 by rewriting `docs/proposals/skill-load-interception-points.md` (not yet
+committed). The line numbers under Evidence refer to the earlier text.
+
+- **Approvals:** "Identity" and "Security and privacy" say that an approval at
+  `pre_skill_load` covers only the id, name and arguments.
+- **Visibility:** option E and "Security and privacy" limit the claim to bindings with an
+  explicit `at` and list the silent-allow case as a cost and a risk.
+- **Compatibility:** the "Backward compatibility" table adds hosts that already load skills
+  and names the change class (MAJOR).
+
+No test applies: this is a documentation change.

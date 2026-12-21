@@ -172,6 +172,10 @@ skill content. A load happens in one of two ways:
 harness declares `skill_loads` yet, so the runners skip these vectors; runner
 support for both assertions lands with the first harness that does.
 
+`expect.model_input_must_not_contain` lists text that must not appear in any
+`pre_model_call` context. Your harness reports nothing extra for it. It also
+holds when the run ends before a model call, so it fits both postures.
+
 ## Capabilities
 
 Declare only what your framework actually does. A vector whose
@@ -193,7 +197,7 @@ coercion class the core's raw-text scan (§10.2) exists to reject; see
 
 `skill_loads` (draft only) declares that the host loads skills and emits
 `pre_skill_load` and `post_skill_load` around every load (§3.2). It gates
-`AH-CTK-190` to `AH-CTK-202`.
+`AH-CTK-190` to `AH-CTK-203`.
 
 `buffered_output` (§12.1a) is **declaration-only**: it defaults to
 `true` (the host buffers caller-bound output until the `output`

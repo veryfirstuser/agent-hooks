@@ -42,7 +42,7 @@ func draftSkips() map[string]struct{} {
 	for id := range capabilitySkips {
 		skips[id] = struct{}{}
 	}
-	for n := 190; n <= 202; n++ {
+	for n := 190; n <= 203; n++ {
 		skips[fmt.Sprintf("AH-CTK-%d", n)] = struct{}{}
 	}
 	return skips

@@ -26,12 +26,12 @@ same interface pattern as `pre_tool_call` and `post_tool_call`. This alone does 
 Fix 1, contract stage, is written but not merged. The analysis below describes the
 code before it.
 
-- [x] Proposal draft: [P-XXX](../../proposals/P-XXX-skill-load-points.md). It needs its PR
+- [x] Proposal draft: [Interception points for skill loads](../../proposals/skill-load-interception-points.md). It needs its PR
       number and maintainer acceptance.
 - [x] Draft spec, TypeSpec, schemas, examples and reference
 - [x] Separate `SkillInterceptor` interface; both emitters support it. Generated C# and
       Rust 0.8 contracts are unchanged
-- [x] Conformance vectors `AH-CTK-190` to `AH-CTK-202`
+- [x] Conformance vectors `AH-CTK-190` to `AH-CTK-203`
 - [ ] SDK runtime support, after the proposal is accepted. Every SDK skips the new
       vectors until then, so no host has run them yet
 

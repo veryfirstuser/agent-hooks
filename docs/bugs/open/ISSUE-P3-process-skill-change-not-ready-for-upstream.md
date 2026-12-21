@@ -34,11 +34,11 @@ commits rebuilt first, and mixed content makes review harder.
 
 1. Create a branch from upstream `main` with separate, signed-off commits: skill-load change,
    `mise.toml`, and documentation. This leaves the fork's history alone.
-2. Open the skill-load PR, then rename the proposal from `P-XXX` to its PR number and update
+2. Open the skill-load PR, then rename `docs/proposals/skill-load-interception-points.md` to `P-<PR>-skill-load-interception-points.md` and update
    the links in `CHANGELOG.md` and the bug files.
 3. Suggest a DCO check to the upstream maintainers.
 
 ## Done when
 
 - [ ] Each PR has one topic, signed-off commits and passing required checks.
-- [ ] No `P-XXX` link remains outside the template and the proposal guide.
+- [ ] The proposal file and every link to it carry the PR number.

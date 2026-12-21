@@ -37,7 +37,7 @@ CAPABILITY_SKIPS: frozenset[str] = frozenset(
 EXPECTED_SKIPS: frozenset[str] = CAPABILITY_SKIPS
 # No SDK implements the draft's skill points yet, so the reference harness does
 # not declare skill_loads (§3.2).
-DRAFT_EXPECTED_SKIPS: frozenset[str] = CAPABILITY_SKIPS | {f"AH-CTK-{n}" for n in range(190, 203)}
+DRAFT_EXPECTED_SKIPS: frozenset[str] = CAPABILITY_SKIPS | {f"AH-CTK-{n}" for n in range(190, 204)}
 
 
 def test_reference_declaration_uses_released_specification() -> None:

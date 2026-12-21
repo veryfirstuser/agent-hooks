@@ -265,5 +265,11 @@ test("inspectContracts pairs points across interceptor interfaces and rejects ga
     "operations.tsp",
     (source) => `${source}\ninterface Observer {\n  watch(request: OutputRequest): OutputHookResponse;\n}\n`,
   );
-  assert.throws(() => inspectContracts(unknown), /unsupported interface/);
+  assert.throws(() => inspectContracts(unknown), /unsupported interface; expected Interceptor, <Group>Interceptor or ApprovalResolver/);
+
+  const empty = await compileModifiedSpec08(
+    "operations.tsp",
+    (source) => `${source}\ninterface EmptyInterceptor {}\n`,
+  );
+  assert.throws(() => inspectContracts(empty), /EmptyInterceptor: interface has no operations/);
 });
