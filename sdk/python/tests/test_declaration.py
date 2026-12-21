@@ -191,7 +191,7 @@ def test_constants_match_the_core() -> None:
         current_declaration_version("agent-hooks/0.2")
 
 
-def test_a_version_is_required_everywhere() -> None:
+def test_a_wrong_version_is_refused_everywhere() -> None:
     for bad in (None, "", "0.1", "agent-hooks/0.2", "agent-hooks/DRAFT"):
         with pytest.raises(ValueError, match=r"agent-hooks/0\.1, agent-hooks/draft"):
             AgentContextBuilder(spec=bad, agent_id="a", framework="x", session_id="s")  # type: ignore[arg-type]
@@ -199,10 +199,6 @@ def test_a_version_is_required_everywhere() -> None:
             InterceptionEmitter(spec=bad)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="SUPPORTED_SPEC_VERSIONS"):
             DeclarationBuilder(bad)  # type: ignore[arg-type]
-    with pytest.raises(TypeError):
-        AgentContextBuilder(agent_id="a", framework="x", session_id="s")  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        InterceptionEmitter()  # type: ignore[call-arg]
     for spec in (SPEC_VERSION_0_1, SPEC_VERSION_DRAFT):
         b = AgentContextBuilder(spec=spec, agent_id="a", framework="x", session_id="s")
         assert b.spec == spec
@@ -211,14 +207,14 @@ def test_a_version_is_required_everywhere() -> None:
 
 
 def test_the_contract_version_a_document_may_carry_is_its_spec_versions() -> None:
-    # 0.1 defines 1.0 alone; the draft defines both. A document without
-    # `spec` names no version and is refused at step 4.
+    # 0.1 defines 1.0 alone; the draft defines both. A 1.1 document
+    # without `spec` names no version and is refused at step 4.
     reg = registry()
     e = refusal({"declaration": DECLARATION_VERSION, "spec": SPEC_VERSION_0_1, "bindings": []}, reg)
     assert e.error_class is DeclarationErrorClass.VERSION_UNSUPPORTED
     assert e.accepted == ("agent-hooks-declaration/1.0",)
     assert "agent-hooks/draft accepts it" in str(e)
-    e = refusal({"declaration": "agent-hooks-declaration/1.0", "bindings": []}, reg)
+    e = refusal({"declaration": DECLARATION_VERSION, "bindings": []}, reg)
     assert e.error_class is DeclarationErrorClass.SPEC_UNSUPPORTED
     assert e.findings[0].pointer == "/spec"
     assert "spec is missing" in str(e)

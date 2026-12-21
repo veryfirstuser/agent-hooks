@@ -3,7 +3,7 @@
 **Date:** 2026-12-21
 **Analyzed at:** commit `7c15873`
 
-## Status: Open
+## Status: Fixed
 ## Priority: P2 (proposed, not triaged)
 ## Component: Python SDK, `conformance/claims/maf`
 ## Category: compatibility, failing conformance suite
@@ -54,10 +54,6 @@ On 2026-12-21, in this repository:
   `spec="agent-hooks/0.1"` added to the two calls in a scratch copy of 1.29.0, 47 vectors pass
   and none fail.
 
-**Still needed:** an Agent Framework release that passes `spec` (or agreement on a version
-limit). Then raise the pin in `conformance/claims/maf/requirements.txt`, run the check, and
-update `REPORT.md` and `conformance/CLAIMS.md`.
-
 ## Proposed fix
 
 1. Before publishing, agree with Agent Framework on a release that passes
@@ -67,6 +63,26 @@ update `REPORT.md` and `conformance/CLAIMS.md`.
 
 ## Done when
 
-- [ ] The suite passes with the SDK in this repository and a named Agent Framework release.
-- [ ] `REPORT.md` and `conformance/CLAIMS.md` name the versions that were tested.
+- [x] The suite passes with the SDK in this repository and a named Agent Framework release.
+- [x] `REPORT.md` and `conformance/CLAIMS.md` name the versions that were tested.
 - [x] The Python release steps include this suite.
+
+## Resolution
+
+Fixed on 2026-12-21. The Python SDK has a deprecation period, so Agent Framework 1.29.0 works
+without a change on its side.
+
+- **A missing version means 0.1**, with a `DeprecationWarning`; a later release will require
+  one. This covers everything that took no version in `0.1.0b3`: `AgentContextBuilder`,
+  `InterceptionEmitter`, `DeclarationBuilder`, `HostDeclaration.builder`,
+  `InterceptorResponse.parse`, the `SPEC_VERSION` constant, conformance harnesses and `1.0`
+  declaration documents. A wrong version, `None` included, is still refused.
+- **The release is gated** by `scripts/check-agent-framework.py`, as described under Progress.
+- **Proof:** the suite passes with the published 1.29.0 (47 passed, 30 skipped, 0 failed), and
+  `sdk/python/tests/test_missing_spec.py` covers each entry point.
+
+**Not covered:** `DECLARATION_VERSION` is now `1.1`. Code that writes that constant into a
+document without `spec` is still refused, because 0.1 does not define `1.1`.
+
+**Before the deprecation period ends,** Agent Framework must pass `spec` when the installed SDK
+accepts it. `0.1.0b3` does not.

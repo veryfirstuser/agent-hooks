@@ -36,6 +36,7 @@ from agent_hooks._types import (
     EnforcementMode,
     InterceptionPoint,
     OnError,
+    assume_spec_0_1,
     is_supported_spec_version,
     require_spec_version,
 )
@@ -618,7 +619,10 @@ async def run_vector(harness: Harness, vector: dict[str, Any]) -> VectorResult:
     def fail(failures: list[str]) -> VectorResult:
         return VectorResult(vid, title, "fail", failures=failures, part=part)
 
-    harness_spec = getattr(harness, "spec", None)
+    if hasattr(harness, "spec"):
+        harness_spec = harness.spec
+    else:
+        harness_spec = assume_spec_0_1(f"harness {getattr(harness, 'name', '?')!r}")
     if not is_supported_spec_version(harness_spec):
         raise ValueError(
             f"harness {getattr(harness, 'name', '?')!r}: spec must name the specification "

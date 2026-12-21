@@ -7,9 +7,11 @@ A declaration is one JSON object that fixes a host's configuration
 (§7.1, §8, §10.1, §13.1), its declared surface (§13.1) and its
 interceptor bindings. It is a versioned contract of its own
 (``agent-hooks-declaration/<major>.<minor>``, §7.7.2), separate from
-the wire version the document names in its required ``spec`` member
+the wire version the document names in its ``spec`` member
 (:data:`~agent_hooks.SPEC_VERSION_0_1` or
 :data:`~agent_hooks.SPEC_VERSION_DRAFT`) and from the package version.
+A 1.0 document without ``spec`` is read as a 0.1 document, with a
+:class:`DeprecationWarning`; a later release will refuse it.
 
 Loading is a pipeline (§7.7.6). Step 1 (read the file) and step 11 (run
 the host's kind resolvers) are this wrapper's; steps 2 to 10 run in the
@@ -42,14 +44,18 @@ from typing import Any, Final
 from agent_hooks import _core
 from agent_hooks._types import (
     DECLARATION_VERSION,
+    SPEC_NOT_GIVEN,
+    SPEC_VERSION_0_1,
     SPEC_VERSION_DRAFT,
     SUPPORTED_DECLARATION_VERSIONS,
     ControlFailureNotice,
     EnforcementMode,
     InterceptionPoint,
     OnError,
+    assume_spec_0_1,
     is_supported_spec_version,
     require_spec_version,
+    spec_or_deprecated_default,
 )
 from agent_hooks.approval import ApprovalResolver
 from agent_hooks.composition import CompositionConfig, CompositionProfile
@@ -698,7 +704,13 @@ class HostRegistry:
         resolvers (step 11); :meth:`InterceptionEmitter.from_declaration`
         does, and builds the emitter."""
         try:
-            resolved = _core.declaration_resolve(declaration.text, self._host_json())
+            try:
+                resolved = _core.declaration_resolve(declaration.text, self._host_json())
+            except _core.AgentHooksCoreError as e:
+                text = _with_assumed_spec(declaration.text, str(getattr(e, "code", "")))
+                if text is None:
+                    raise
+                resolved = _core.declaration_resolve(text, self._host_json())
         except _core.AgentHooksCoreError as e:
             code = str(getattr(e, "code", ""))
             if code.startswith("declaration_error:"):
@@ -734,6 +746,24 @@ class HostRegistry:
 
 
 # ---- document ------------------------------------------------------------------
+
+
+def _with_assumed_spec(text: str, refusal: str) -> str | None:
+    """The refused document ``text`` with ``spec`` set to 0.1, when the only thing
+    wrong at step 4 is that it has none. 0.1 made the member optional (§7.7.2 of
+    0.1). ``None`` when the refusal stands."""
+    if refusal != f"declaration_error:{DeclarationErrorClass.SPEC_UNSUPPORTED.value}":
+        return None
+    # The core has already checked size, depth, duplicate members and the contract version.
+    document = json.loads(text)
+    if "spec" in document or document["declaration"] not in accepted_declaration_versions(
+        SPEC_VERSION_0_1
+    ):
+        return None
+    spec = assume_spec_0_1("host declaration document")
+    # Added to the text, so every other value reaches the core as written.
+    return text.replace("{", f'{{"spec":"{spec}",', 1)
+
 
 _IO_CLASS: Final[dict[int, str]] = {
     errno.ENOENT: "NotFound",
@@ -863,7 +893,7 @@ class HostDeclaration:
         return cls(text)
 
     @staticmethod
-    def builder(spec: str) -> DeclarationBuilder:
+    def builder(spec: str = SPEC_NOT_GIVEN) -> DeclarationBuilder:
         """A builder for the code path (§7.7.7), for a document written for
         the specification version ``spec`` (a wire string)."""
         return DeclarationBuilder(spec)
@@ -894,9 +924,9 @@ class DeclarationBuilder:
 
     __slots__ = ("_defaults", "_doc")
 
-    def __init__(self, spec: str) -> None:
+    def __init__(self, spec: str = SPEC_NOT_GIVEN) -> None:
         self._doc: dict[str, Any] = {
-            "spec": require_spec_version(spec, "DeclarationBuilder spec"),
+            "spec": spec_or_deprecated_default(spec, "DeclarationBuilder"),
             "bindings": [],
         }
         self._defaults = True

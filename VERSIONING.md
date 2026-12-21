@@ -105,7 +105,9 @@ entry names a `spec/<entry>/` folder) and the two wire strings,
 version when it builds its emitter and its context builder, a required
 first argument in those SDKs, or in its host declaration's `spec`
 member, which is required; building without one is an error that names
-the supported set. A host selects the draft by passing
+the supported set. Python has a deprecation period: its releases up to
+`0.1.0b3` took no version, so a missing one still means 0.1, with a
+`DeprecationWarning`, until a later release requires it. A host selects the draft by passing
 `agent-hooks/draft`. An emitter runs one version: a context that names
 another version, supported or not, is refused as
 `host_error:context_invalid`, and a document that names an unsupported

@@ -249,7 +249,8 @@ and the accepted set (`DECLARATION_VERSION` and
 `SupportedDeclarationVersions`, `Declaration.Version` and
 `Declaration.SupportedVersions`). A host names the version when it
 builds its emitter and its context builder, or in its host
-declaration's `spec` member; there is no default, and an emitter
+declaration's `spec` member; there is no default (Python still
+assumes 0.1, with a `DeprecationWarning`), and an emitter
 refuses a context of another version. The version named selects the
 rules: `host_warning:*` is reserved, declaration 1.1 is accepted and
 `on_error: continue` exists under the draft only. The draft is never

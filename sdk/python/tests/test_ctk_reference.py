@@ -77,14 +77,15 @@ def test_skip_set_matches_manifest() -> None:
 
 
 def test_a_harness_names_its_version() -> None:
-    """The runner refuses a harness that does not say which version it
-    builds under; there is no default."""
+    """The runner refuses a harness that names a wrong version. One that names none, as
+    before 0.1.0b4, runs under 0.1 with a warning."""
     from typing import Any, ClassVar
 
     from agent_hooks.ctk import Capability
 
-    class Nameless:
-        name = "nameless"
+    class Wrong:
+        name = "wrong"
+        spec: Any = None
         capabilities: ClassVar[frozenset[Capability]] = frozenset()
 
         def setup(self, *args: Any, **kwargs: Any) -> None:
@@ -98,7 +99,11 @@ def test_a_harness_names_its_version() -> None:
 
     vector = next(v for v in load_vectors(_VECTORS) if v["id"] == "AH-CTK-001")
     with pytest.raises(ValueError, match="spec must name the specification version"):
-        asyncio.run(run_vector(Nameless(), vector))  # type: ignore[arg-type]
+        asyncio.run(run_vector(Wrong(), vector))  # type: ignore[arg-type]
+
+    del Wrong.spec
+    with pytest.warns(DeprecationWarning, match="harness 'wrong' names no specification version"):
+        asyncio.run(run_vector(Wrong(), vector))  # type: ignore[arg-type]
 
 
 def test_a_report_names_a_released_version_never_the_draft() -> None:

@@ -117,14 +117,20 @@ version is refused as before.
   `NewInterceptionEmitter(spec, mode, resolver)`. The declaration
   builder takes the version too and fills the contract version from it
   (1.0 under 0.1, 1.1 under the draft).
-  Microsoft Agent Framework 1.29.0 does not pass a version and fails with
-  this SDK. The release workflow now checks the pinned Agent Framework
-  release and publishes nothing for Python or TypeScript until it works.
+  Python is the exception: code written for `0.1.0b3` keeps working. A
+  missing version means 0.1 and raises a `DeprecationWarning`; a later
+  release will require it. This covers `AgentContextBuilder`,
+  `InterceptionEmitter`, `DeclarationBuilder`, `HostDeclaration.builder`,
+  `InterceptorResponse.parse`, the `SPEC_VERSION` constant, conformance
+  harnesses and `1.0` declaration documents. Microsoft Agent Framework
+  1.29.0, which names no version, works with this SDK, and the release
+  workflow now checks that before it publishes.
 - A host declaration document must name its spec version; documents
   written for 0.1 without `spec` are refused and need one line added
   (`"spec": "agent-hooks/0.1"`). The 0.1 text made the member
   optional; the SDKs require it under both versions by decision, since
-  they now carry two versions (VERSIONING.md).
+  they now carry two versions (VERSIONING.md). Python still reads a `1.0`
+  document without it as 0.1, with a `DeprecationWarning`.
 - The gating tests run against the released 0.1 suite, including
   `AH-CTK-156` and `AH-CTK-158`. The other vectors from `AH-CTK-144`
   to `AH-CTK-160` are draft-only and carry `introduced_in: draft`.
@@ -143,7 +149,7 @@ version is refused as before.
   with one line: the vectors under `conformance/` are the working test
   set for the next version, and no claim names the draft. The Python
   and .NET vector results gain `part`.
-- `SPEC_VERSION` and the FFI's `ah_spec_version()` are gone; the FFI
+- `SPEC_VERSION` (deprecated in Python, not removed) and the FFI's `ah_spec_version()` are gone; the FFI
   gates take the version first (`ah_validate_verdict(spec, json)`,
   `ah_normalize_interceptor_response`, `ah_compose_aggregate`,
   `ah_managed_outcome`), and the wrappers' verdict, response and

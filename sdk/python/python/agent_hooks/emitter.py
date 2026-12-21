@@ -83,6 +83,7 @@ from agent_hooks import declaration as _declaration
 from agent_hooks._marshal import dumps
 from agent_hooks._types import (
     JCS_SHA256,
+    SPEC_NOT_GIVEN,
     SPEC_VERSION_DRAFT,
     ControlFailureNotice,
     Decision,
@@ -95,7 +96,7 @@ from agent_hooks._types import (
     Verdict,
     VerdictSummary,
     Warning,
-    require_spec_version,
+    spec_or_deprecated_default,
 )
 from agent_hooks.approval import (
     ApprovalOutcome,
@@ -367,7 +368,7 @@ class InterceptionEmitter:
     :class:`IdentityProvider` (custom name + function), or ``None``
     (identity-unbound records).
 
-    ``spec`` is required: there is no default version. It names the
+    Always pass ``spec``; leaving it out is deprecated and means 0.1. It names the
     specification version this emitter runs under,
     :data:`~agent_hooks.SPEC_VERSION_0_1` or
     :data:`~agent_hooks.SPEC_VERSION_DRAFT`, the same version the host's
@@ -410,7 +411,7 @@ class InterceptionEmitter:
     def __init__(
         self,
         *,
-        spec: str,
+        spec: str = SPEC_NOT_GIVEN,
         mode: EnforcementMode = EnforcementMode.ENFORCE,
         resolver: ApprovalResolver | None = None,
         timeout: float | None = DEFAULT_TIMEOUT,
@@ -419,7 +420,7 @@ class InterceptionEmitter:
     ) -> None:
         #: The specification version this emitter runs under (§4): the
         #: wire string it was given, or its declaration's ``spec``.
-        self._spec: str = require_spec_version(spec, "InterceptionEmitter spec")
+        self._spec: str = spec_or_deprecated_default(spec, "InterceptionEmitter")
         self._interceptors: list[_Bound] = []
         self._resolver = resolver
         self._mode = mode

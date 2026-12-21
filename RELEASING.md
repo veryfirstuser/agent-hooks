@@ -250,8 +250,9 @@ This is the coordinated `legacy` track. For crates.io, use
    It runs [the suite behind its conformance claim](conformance/claims/maf/REPORT.md) with the
    release pinned in `conformance/claims/maf/requirements.txt`. Raise the pin to the newest
    release first. The release workflow runs the same check on the built wheel, and publishes no
-   Python or TypeScript package if it fails. If Agent Framework needs a change, agree on a
-   release with its maintainers before tagging.
+   Python or TypeScript package if it fails. If it fails, keep the
+   old behavior working in the SDK, or agree on an Agent Framework release with its
+   maintainers, before tagging.
 
 4. Dry run: Actions, `release`, Run workflow with `track: legacy` and
    `dry_run: true` on `main`. This builds the coordinated artifacts (five Python wheels and the

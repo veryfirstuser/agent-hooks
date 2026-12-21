@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import sys
+import warnings
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from agent_hooks.composition import CompositionConfig
 
@@ -47,6 +49,39 @@ def require_spec_version(wire: object, what: str = "spec") -> str:
         f"{what} must name a supported specification version, one of "
         f"{', '.join(SUPPORTED_SPEC_WIRE_VERSIONS)} (SUPPORTED_SPEC_VERSIONS); got {wire!r}"
     )
+
+
+#: Marks a ``spec`` argument the caller left out. ``None`` is a wrong value, not a
+#: missing one, and stays an error.
+SPEC_NOT_GIVEN: Final[str] = cast(str, object())
+
+
+def warn_deprecated(message: str) -> None:
+    """A :class:`DeprecationWarning` that points at the first caller outside this package."""
+    level = 1
+    frame = sys._getframe()
+    while frame.f_back and frame.f_globals.get("__name__", "").split(".")[0] == "agent_hooks":
+        frame = frame.f_back
+        level += 1
+    warnings.warn(message, DeprecationWarning, stacklevel=level)
+
+
+def assume_spec_0_1(what: str) -> str:
+    """The version of a host that names none. Releases up to 0.1.0b3 knew only 0.1 and
+    took no version, so their users still get 0.1, with a warning, until a later
+    release requires one."""
+    warn_deprecated(
+        f"{what} names no specification version; {SPEC_VERSION_0_1} is assumed. "
+        f'A later release will require it: set spec to "{SPEC_VERSION_0_1}"'
+    )
+    return SPEC_VERSION_0_1
+
+
+def spec_or_deprecated_default(spec: str, what: str) -> str:
+    """``spec`` checked by :func:`require_spec_version`, or 0.1 if it was left out."""
+    if spec is SPEC_NOT_GIVEN:
+        return assume_spec_0_1(what)
+    return require_spec_version(spec, f"{what} spec")
 
 
 #: Name of the default identity provider (§10.1, §10.2).

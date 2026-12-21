@@ -56,6 +56,7 @@ from agent_hooks._types import (
     Warning,
     is_supported_spec_version,
     require_spec_version,
+    warn_deprecated,
 )
 from agent_hooks.approval import (
     ApprovalOutcome,
@@ -162,3 +163,11 @@ __all__ = [
     "is_supported_spec_version",
     "require_spec_version",
 ]
+
+
+def __getattr__(name: str) -> str:
+    """``SPEC_VERSION``, which releases up to 0.1.0b3 exported."""
+    if name == "SPEC_VERSION":
+        warn_deprecated("agent_hooks.SPEC_VERSION is deprecated; use SPEC_VERSION_0_1")
+        return SPEC_VERSION_0_1
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

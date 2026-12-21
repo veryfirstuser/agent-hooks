@@ -14,7 +14,7 @@ import itertools
 from datetime import datetime, timezone
 from typing import Any, TypeAlias
 
-from agent_hooks._types import InterceptionPoint, require_spec_version
+from agent_hooks._types import SPEC_NOT_GIVEN, InterceptionPoint, spec_or_deprecated_default
 
 #: A agent context is wire-shaped JSON: ``dict[str, Any]`` validated against
 #: ``spec/draft/schema/generated/AgentContext.json``.
@@ -41,7 +41,7 @@ class AgentContextBuilder:
     def __init__(
         self,
         *,
-        spec: str,
+        spec: str = SPEC_NOT_GIVEN,
         agent_id: str,
         framework: str,
         session_id: str,
@@ -49,12 +49,12 @@ class AgentContextBuilder:
         agent_version: str | None = None,
         session_started_at: str | None = None,
     ) -> None:
-        """``spec`` is required: there is no default version. Pass
+        """Always pass ``spec``; leaving it out is deprecated and means 0.1. Pass
         :data:`~agent_hooks.SPEC_VERSION_0_1` or
         :data:`~agent_hooks.SPEC_VERSION_DRAFT`, the version the emitter
         runs under; any other value is a :class:`ValueError` naming
         :data:`~agent_hooks.SUPPORTED_SPEC_VERSIONS`."""
-        self._spec = require_spec_version(spec, "AgentContextBuilder spec")
+        self._spec = spec_or_deprecated_default(spec, "AgentContextBuilder")
         self._agent: dict[str, Any] = {"id": agent_id, "framework": framework}
         if agent_name:
             self._agent["name"] = agent_name

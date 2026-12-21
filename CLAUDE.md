@@ -25,7 +25,9 @@ are different claims.
 | Rust `draft` feature (`sdk/rust/core/src/draft/`) | `draft` (experimental, passes the draft vectors) |
 | C# | `0.8` only, pinned in `sdk/csharp/Directory.Build.props` |
 
-There is no default version: hosts always name one.
+There is no default version: hosts always name one. The one exception is Python's 0.1
+API, where a missing version means `0.1` with a `DeprecationWarning`, because releases up
+to `0.1.0b3` took none.
 
 ## Hard rules
 

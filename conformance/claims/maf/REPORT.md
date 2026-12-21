@@ -42,6 +42,20 @@ pytest test_conformance.py \
     --agent-hooks-harness=harness:AgentFrameworkHarness
 ```
 
+## Newer versions tested
+
+The claim above is for the versions in the table. The same suite also passes with newer ones,
+on macOS with Python 3.12, on 2026-12-21:
+
+| agent-framework-core | agent-hooks-sdk | Result |
+| --- | --- | --- |
+| 1.29.0 (PyPI) | 0.1.0b4, unreleased, built from this repository | 47 passed, 30 skipped, 0 failed |
+
+The 30 skips are the four above plus 26 for host declarations, which this harness does
+not declare. Agent Framework names no specification version, so the
+SDK assumes 0.1 and raises a `DeprecationWarning`. `scripts/check-agent-framework.py` repeats
+this run before each Python release.
+
 ## Declared surface (§13.1)
 
 - **Interception points:** all eight (`agent_startup`, `input`,

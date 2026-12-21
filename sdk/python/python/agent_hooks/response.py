@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agent_hooks import _core
-from agent_hooks._types import Verdict, require_spec_version
+from agent_hooks._types import SPEC_NOT_GIVEN, Verdict, spec_or_deprecated_default
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,10 +21,10 @@ class InterceptorResponse:
     extensions: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def parse(cls, value: str | dict[str, Any], spec: str) -> InterceptorResponse:
+    def parse(cls, value: str | dict[str, Any], spec: str = SPEC_NOT_GIVEN) -> InterceptorResponse:
         """Parse a bare Verdict or response envelope through the Rust gate,
         under the specification version ``spec`` names (the context's
-        wire string).
+        wire string). Leaving ``spec`` out is deprecated and means 0.1.
 
         Pass raw JSON text when duplicate-member detection is required.
         """
@@ -35,7 +35,9 @@ class InterceptorResponse:
             else json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         )
         normalized = json.loads(
-            _core.normalize_interceptor_response(require_spec_version(spec), text)
+            _core.normalize_interceptor_response(
+                spec_or_deprecated_default(spec, "InterceptorResponse.parse"), text
+            )
         )
         verdict = normalized["verdict"]
         if verdict["decision"] == "transform":

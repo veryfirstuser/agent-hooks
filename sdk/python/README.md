@@ -29,7 +29,7 @@ from agent_hooks import (
 )
 
 # The host names the specification version it runs under, here 0.1;
-# SPEC_VERSION_DRAFT selects the draft. There is no default.
+# SPEC_VERSION_DRAFT selects the draft.
 builder = AgentContextBuilder(
     spec=SPEC_VERSION_0_1, agent_id="my-agent", framework="my-fw", session_id="s-1"
 )
@@ -139,7 +139,12 @@ contract version and the set this SDK accepts; `current_declaration_version(spec
 names what a builder writes for a given specification version (1.0 under 0.1,
 1.1 under the draft). They sit next to `SUPPORTED_SPEC_VERSIONS` and the wire
 strings `SPEC_VERSION_0_1` and `SPEC_VERSION_DRAFT`, the specification versions
-this SDK supports; a document names its version in the required `spec` member.
+this SDK supports; a document names its version in the `spec` member.
+
+Always name the version. Releases up to `0.1.0b3` took none, so leaving it out
+still means 0.1, in code and in `1.0` declaration documents, but raises a
+`DeprecationWarning`. A later release will require it. The `SPEC_VERSION`
+constant is deprecated too; use `SPEC_VERSION_0_1`.
 
 ## Interceptor usage
 
