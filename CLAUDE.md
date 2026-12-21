@@ -60,6 +60,12 @@ There is no default version: hosts always name one.
   or recursing. Avoid super-linear parsing.
 - **Never copy untrusted content into errors or records.** Build records from
   defined fields only. Do not echo unknown keys or values in error details.
+- **Report user-code failures by type name.** Never put an exception's message in a
+  verdict or record (§6.3). Messages from the Rust core are fine.
+- **Isolate interceptors.** Each gets its own deep copy of the context; parallel ones
+  share a starting snapshot, never each other's changes.
+- **A failing record sink never changes the verdict.**
+- **Name every limit** as a constant used by both the check and its message.
 - **Preserve values exactly.** Distinguish absent from explicit null. Keep original
   timestamps, numbers and unknown members when re-serializing a payload.
 - **Preserve identity semantics.** With no transform, reuse `input_identity` as
@@ -157,9 +163,13 @@ python3 scripts/check-released-specs-immutable.py <base> HEAD   # commits only, 
   readers to the latest release, not the draft.
 - Every source file starts with `Copyright (c) Microsoft. All rights reserved.`
   in a line comment, then a blank line. A shebang stays first.
-- Cite spec sections in doc comments (`§7.4`). Section numbers differ between 0.1
+- Cite the spec section in code that implements a rule and in new error messages
+  (`see spec §7.4`). Section numbers differ between 0.1
   and 0.8 (value domain is §4.4 in 0.1, §4.3 in 0.8), so check the right text.
 - Name draft-only tests so the required jobs skip them: a `draft_` prefix in Rust,
   the `draft` pytest marker, `sdk/typescript/test/draft/`,
   `[Trait("Category", "draft")]` in C#, a `TestDraftSuite` prefix in Go.
+- File bugs as `docs/bugs/open/ISSUE-<priority>-<area>-<slug>.md`, following
+  [docs/bugs/README.md](docs/bugs/README.md). Move a bug to `docs/bugs/fixed/` in the
+  change that completes its fix.
 - Record user-visible changes in `CHANGELOG.md` under the matching unreleased section.
