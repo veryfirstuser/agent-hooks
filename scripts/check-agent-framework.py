@@ -54,7 +54,10 @@ def main() -> int:
         venv = Path(temporary) / "venv"
         report = Path(temporary) / "report.xml"
         python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        subprocess.run(["uv", "venv", "--quiet", str(venv)], check=True)
+        # Not whichever Python uv finds first: the result must not depend on that.
+        subprocess.run(
+            ["uv", "venv", "--quiet", "--python", sys.executable, str(venv)], check=True
+        )
         subprocess.run(
             ["uv", "pip", "install", "--quiet", "--python", str(python)]
             + ["-r", str(SUITE / "requirements.txt"), str(sdk)],
