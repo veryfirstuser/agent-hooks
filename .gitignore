@@ -459,7 +459,8 @@ sdk/go/**/*.test
 .vscode/
 .idea/
 .DS_Store
-.claude/
+.claude/settings.local.json
+.claude/worktrees/
 docs-site/.astro/
 /emitters/csharp/generated-defs/*.js
 /emitters/csharp/generated-defs/*.ts-test.ts
