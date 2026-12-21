@@ -11,7 +11,7 @@ name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
-agent-hooks-sdk = { path = "../rust/core" }
+agent-hooks-sdk = { path = "../rust/core", features = ["hosted"] }
 pyo3 = { version = "0.30", features = ["extension-module", "abi3-py310"] }
 
 [build-dependencies]

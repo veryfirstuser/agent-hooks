@@ -48,8 +48,8 @@ Consequences:
   binding owns scheduling and deadlines, the runtime owns every rule.
 - `v08/` and `draft/` share every runtime file, so a fix in `v08/*.rs` reaches both. Only
   `edition.rs` and `generated/` differ.
-- The FFI, and so Python, TypeScript and Go, does not expose the `v08`
-  or `draft` API.
+- Python reaches it through `agent_hooks.hooks`. The FFI, and so Go, and TypeScript do not
+  expose it yet.
 
 ## Generated files
 

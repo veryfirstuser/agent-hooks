@@ -1,9 +1,8 @@
 # Copyright (c) Microsoft. All rights reserved.
 
 """CTK self-test: the vectors against the in-tree ReferenceHarness. The
-gating run is under 0.1, the newest released version. The ``draft``-marked
-test runs the full draft suite in the non-blocking advisory job. Binding
-tests to a draft revision is #188."""
+run is under 0.1. ``test_hooks.py`` runs the 0.8 and draft suites, which
+the hook runtime implements."""
 
 from __future__ import annotations
 
@@ -35,9 +34,6 @@ CAPABILITY_SKIPS: frozenset[str] = frozenset(
     {"AH-CTK-110", "AH-CTK-111", "AH-CTK-112", "AH-CTK-113"}
 )
 EXPECTED_SKIPS: frozenset[str] = CAPABILITY_SKIPS
-# No SDK implements the draft's skill points yet, so the reference harness does
-# not declare skill_loads (§3.2).
-DRAFT_EXPECTED_SKIPS: frozenset[str] = CAPABILITY_SKIPS | {f"AH-CTK-{n}" for n in range(190, 204)}
 
 
 def test_reference_declaration_uses_released_specification() -> None:
@@ -78,27 +74,6 @@ def test_skip_set_matches_manifest() -> None:
         "expected-but-not-skipped vectors mean the manifest is stale"
     )
     assert not any(v.get("introduced_in") == "draft" for v in load_vectors(_VECTORS))
-
-
-@pytest.mark.draft
-def test_draft_suite_vectors_pass_under_the_draft() -> None:
-    """Advisory (the draft-tests job): the full draft suite runs under draft."""
-    draft = load_vectors(_CONFORMANCE / "draft" / "vectors")
-    skipped = set()
-    failures = []
-    for vector in draft:
-        result = asyncio.run(run_vector(ReferenceHarness(SPEC_VERSION_DRAFT), vector))
-        if result.status == "skip":
-            skipped.add(result.id)
-            if result.id not in DRAFT_EXPECTED_SKIPS:
-                failures.append(f"{result.id}: unexpected skip ({result.detail})")
-        elif result.status != "pass":
-            failures.append(f"{result.id}: {result.status} {result.detail} {result.failures}")
-    assert skipped == set(DRAFT_EXPECTED_SKIPS), (
-        f"draft capability skip set drifted: expected={sorted(DRAFT_EXPECTED_SKIPS)}, "
-        f"actual={sorted(skipped)}"
-    )
-    assert not failures, "\n".join(failures)
 
 
 def test_a_harness_names_its_version() -> None:

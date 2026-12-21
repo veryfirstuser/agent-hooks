@@ -84,6 +84,10 @@ the draft only), the declaration errors and the declaration contracts a
 loader accepts (1.0 under 0.1; 1.0 and 1.1 under the draft). An unknown
 version is refused as before.
 
+- New Python module `agent_hooks.hooks` runs `agent-hooks/0.8` and the current
+  draft on the Rust hook runtime: `HookRegistry`, `HookEmitter.from_declaration`
+  and `HookResult`. `InterceptionEmitter` is unchanged; use it for
+  `agent-hooks/0.1`. Its draft support is an older snapshot of the draft.
 - Breaking C# API change: TypeSpec date-time scalars now generate as
   `DateTimeOffset` in draft contracts, and `InterceptionRecord.Timestamp`
   is `DateTimeOffset?` rather than `string?`. UTC wire timestamps remain

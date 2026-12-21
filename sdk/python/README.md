@@ -44,6 +44,39 @@ except InterceptionBlocked as e:
 result = invoke_tool(ctx["tool_call"]["args"])  # post-transform args
 ```
 
+## Specification 0.8 and the draft
+
+`agent_hooks.hooks` runs `agent-hooks/0.8`, and `agent-hooks/draft` as an experiment, on
+the Rust hook runtime. Requests and responses are dictionaries in the shape the
+specification defines, and every emitter is built from a host declaration.
+
+```python
+from agent_hooks import HostDeclaration
+from agent_hooks.hooks import HookBlocked, HookEmitter, HookRegistry
+
+registry = HookRegistry("agent-hooks/0.8", capabilities=["model_calls", "tool_calls"])
+registry.add_kind("acme.guard", lambda binding: check_request)
+
+declaration = HostDeclaration.from_value(
+    {
+        "spec": "agent-hooks/0.8",
+        "bindings": [{"id": "guard", "kind": "acme.guard"}],
+    }
+)
+emitter = HookEmitter.from_declaration(declaration, registry)
+
+try:
+    result = await emitter.emit(request)
+except HookBlocked as e:
+    ...  # e.result.verdict says why
+else:
+    request = result.request  # act on this one: a hook may have changed it
+```
+
+An interceptor such as `check_request` takes a request and returns a response, for example
+`{"verdict": {"decision": "allow"}}`. It may be a coroutine function. A deadline cannot
+interrupt code that blocks the event loop; the emission is still denied once it returns.
+
 ## Failure handling
 
 Every registration fails closed by default: a raise, a timeout or a
