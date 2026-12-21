@@ -1,0 +1,5 @@
+# The Agent Framework release that must work with the next Python SDK release.
+# scripts/check-agent-framework.py installs it; raise it when a newer one is out.
+agent-framework-core==1.29.0
+jsonschema==4.26.0
+pytest==9.1.1

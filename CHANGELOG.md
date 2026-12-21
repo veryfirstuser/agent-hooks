@@ -117,6 +117,9 @@ version is refused as before.
   `NewInterceptionEmitter(spec, mode, resolver)`. The declaration
   builder takes the version too and fills the contract version from it
   (1.0 under 0.1, 1.1 under the draft).
+  Microsoft Agent Framework 1.29.0 does not pass a version and fails with
+  this SDK. The release workflow now checks the pinned Agent Framework
+  release and publishes nothing for Python or TypeScript until it works.
 - A host declaration document must name its spec version; documents
   written for 0.1 without `spec` are refused and need one line added
   (`"spec": "agent-hooks/0.1"`). The 0.1 text made the member

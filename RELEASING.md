@@ -241,7 +241,19 @@ This is the coordinated `legacy` track. For crates.io, use
    cd sdk/rust && cargo bench -p agent-hooks-sdk
    ```
 
-3. Dry run: Actions, `release`, Run workflow with `track: legacy` and
+3. Check that Microsoft Agent Framework works with the new Python SDK:
+
+   ```bash
+   python3 scripts/check-agent-framework.py
+   ```
+
+   It runs [the suite behind its conformance claim](conformance/claims/maf/REPORT.md) with the
+   release pinned in `conformance/claims/maf/requirements.txt`. Raise the pin to the newest
+   release first. The release workflow runs the same check on the built wheel, and publishes no
+   Python or TypeScript package if it fails. If Agent Framework needs a change, agree on a
+   release with its maintainers before tagging.
+
+4. Dry run: Actions, `release`, Run workflow with `track: legacy` and
    `dry_run: true` on `main`. This builds the coordinated artifacts (five Python wheels and the
    sdist, five napi bindings, and the Go
    build and tests). It uploads the build

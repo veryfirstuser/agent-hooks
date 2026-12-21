@@ -55,6 +55,7 @@ from agent_framework._tools import SKIP_PARSING
 # what the middleware emitted (and to what a transform wrote back).
 from agent_framework._agent_hooks import _OutputCodec  # noqa: PLC2701
 from agent_hooks import (
+    SPEC_VERSION_0_1,
     AgentContextBuilder,
     ApprovalResolver,
     EnforcementMode,
@@ -187,6 +188,8 @@ class AgentFrameworkHarness:
     """CTK ``Harness`` over Microsoft Agent Framework's agent-hooks middleware."""
 
     name = _FRAMEWORK
+    # The version the harness and Agent Framework build their contexts under.
+    spec: ClassVar[str] = SPEC_VERSION_0_1
     # Python ints are arbitrary precision: >2^53 and beyond-u64 integer tokens
     # from vector JSON survive the framework's projection layer losslessly.
     capabilities: ClassVar[set[Capability]] = {
@@ -237,6 +240,7 @@ class AgentFrameworkHarness:
             # role: it owns the emitter and the agent_startup/agent_shutdown
             # session brackets; all per-run points still ride the middleware.
             emitter = InterceptionEmitter(
+                spec=self.spec,
                 mode=mode,
                 resolver=resolver,
                 composition=composition,
@@ -259,6 +263,7 @@ class AgentFrameworkHarness:
                 emitter.register(interceptor)
             emitter.set_record_sink(self._records.append)
             builder = AgentContextBuilder(
+                spec=self.spec,
                 agent_id="ctk-agent",
                 framework=_FRAMEWORK,
                 session_id=uuid.uuid4().hex,
