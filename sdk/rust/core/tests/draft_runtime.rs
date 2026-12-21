@@ -115,3 +115,99 @@ fn draft_declaration_binds_a_skill_interceptor_only_where_it_applies() {
     .unwrap_err();
     assert_eq!(error.code, DeclarationErrorCode::BindingRejected);
 }
+
+fn draft_schema() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../spec/draft/schema")
+}
+
+fn read_json(path: &std::path::Path) -> Value {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"))
+}
+
+/// The codes this API reports are the draft's inventories, in order (§7.7.6, §11).
+#[test]
+fn draft_codes_match_the_published_inventories() {
+    fn wire<T>(all: &[T], text: impl Fn(&T) -> &str) -> Value {
+        all.iter().map(|code| Value::from(text(code))).collect()
+    }
+    for (root, codes) in [
+        (
+            "HostErrorReason",
+            wire(HostErrorReason::ALL, |c| c.as_str()),
+        ),
+        (
+            "HostWarningReason",
+            wire(HostWarningReason::ALL, |c| c.as_str()),
+        ),
+        (
+            "DeclarationErrorCode",
+            wire(DeclarationErrorCode::ALL, |c| c.as_str()),
+        ),
+    ] {
+        let schema = read_json(&draft_schema().join(format!("generated/{root}.json")));
+        // A set of one value is published as a const.
+        let published = match &schema["enum"] {
+            Value::Null => json!([schema["const"]]),
+            values => values.clone(),
+        };
+        assert_eq!(codes, published, "{root}");
+    }
+}
+
+/// Every declaration example loads on a host that offers what the example names, except
+/// one that needs unbuffered output.
+#[cfg(feature = "hosted")]
+#[test]
+fn draft_declaration_examples_load() {
+    let mut loaded = 0;
+    for entry in std::fs::read_dir(draft_schema().join("examples/HostDeclaration")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let document = read_json(&path);
+        let named = |pointer| -> Vec<Value> {
+            let name = document.pointer(pointer).filter(|v| v.is_string());
+            name.cloned()
+                .into_iter()
+                .filter(|v| v != "jcs-sha256")
+                .collect()
+        };
+        let mut kinds: Vec<&str> = document["bindings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|binding| binding["kind"].as_str().unwrap())
+            .collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        let host = json!({
+            "capabilities": document
+                .pointer("/surface/capabilities")
+                .cloned()
+                .unwrap_or(json!(["host_declaration", "model_calls", "tool_calls"])),
+            "kinds": kinds,
+            "identity_providers": named("/configuration/identity_provider"),
+            "approval_resolvers": named("/configuration/approval/resolver"),
+            "approval_redactors": named("/configuration/approval/redactor"),
+            "control_failure_notifier": true,
+            "conformance": false,
+        });
+        let result = agent_hooks::hosted::Emitter::load(
+            SPEC_VERSION,
+            &document.to_string(),
+            &host.to_string(),
+        )
+        .map(|_| ())
+        .map_err(|(code, _)| code);
+        // This runtime buffers output, so it must refuse a host that says it does not.
+        let expected = match document.pointer("/surface/buffered_output") {
+            Some(Value::Bool(false)) => Err("declaration_error:surface_unsupported".to_owned()),
+            _ => Ok(()),
+        };
+        assert_eq!(result, expected, "{path:?}");
+        loaded += 1;
+    }
+    assert!(loaded > 0);
+}

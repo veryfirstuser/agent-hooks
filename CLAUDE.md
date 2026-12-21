@@ -19,7 +19,8 @@ are different claims.
 
 | Code | Spec version |
 | --- | --- |
-| Rust default API, FFI, Python, TypeScript, Go | `0.1` and `draft` (experimental, may lag the draft) |
+| Rust default API; `InterceptionEmitter` in Python, TypeScript and Go | `0.1`, and an outdated snapshot of `draft` |
+| `HookEmitter` in Python (`agent_hooks.hooks`), TypeScript (`hooks`) and Go | `0.8` and `draft` (experimental, passes the draft vectors) |
 | Rust `v08` feature (`sdk/rust/core/src/v08/`) | `0.8` |
 | Rust `draft` feature (`sdk/rust/core/src/draft/`) | `draft` (experimental, passes the draft vectors) |
 | C# | `0.8` only, pinned in `sdk/csharp/Directory.Build.props` |

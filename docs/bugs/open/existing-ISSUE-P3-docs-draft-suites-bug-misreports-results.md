@@ -10,7 +10,7 @@
 
 ## Summary
 
-**What's wrong:** [the draft-suites bug](ISSUE-P2-sdk-draft-suites-fail-against-current-draft.md)
+**What's wrong:** [the draft-suites bug](../fixed/ISSUE-P2-sdk-draft-suites-fail-against-current-draft.md)
 makes two claims that the code and the CI log do not support.
 
 **Why it matters:** someone fixing it could look for a number-rounding bug that does not

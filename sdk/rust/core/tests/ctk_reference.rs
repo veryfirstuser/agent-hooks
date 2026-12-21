@@ -1,9 +1,8 @@
 // Copyright (c) Microsoft. All rights reserved.
 
 //! CTK self-test: the vectors against the Rust ReferenceHarness. The
-//! gating run is under 0.1, the newest released version. The advisory
-//! draft test runs the full draft suite under the draft. Binding tests to
-//! a draft revision is #188.
+//! run is under 0.1. `hosted_vectors.rs` and the conformance crate run the
+//! 0.8 and draft suites.
 #![cfg(feature = "ctk")]
 
 use agent_hooks::ctk::{
@@ -30,10 +29,6 @@ const CAPABILITY_SKIPS: &[&str] = &[
     "AH-CTK-112",
     "AH-CTK-113",
 ];
-
-/// Draft-only skips: no SDK implements the skill points yet, so the
-/// reference harness does not declare skill_loads (§3.2).
-const DRAFT_SKILL_SKIPS: std::ops::RangeInclusive<u32> = 190..=203;
 
 #[test]
 fn reference_declaration_uses_released_specification() {
@@ -98,37 +93,4 @@ async fn ctk_reference_released_set_under_0_1() {
         .find(|p| p.part == "streaming/incremental")
         .expect("streaming/incremental part");
     assert_eq!(streaming.skipped, 4);
-}
-
-/// Advisory (the draft-tests job): the full draft suite runs under draft.
-#[tokio::test]
-async fn draft_suite_vectors_pass_under_the_draft() {
-    let vectors = load_vectors(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../conformance/draft/vectors"
-    ))
-    .expect("draft vectors");
-    let mut failures: Vec<String> = Vec::new();
-    let mut skipped: Vec<String> = Vec::new();
-    for vector in &vectors {
-        let mut harness = ReferenceHarness::new(SpecVersion::Draft);
-        let result = run_vector(&mut harness, vector).await;
-        match result.status {
-            "pass" => {}
-            "skip" => skipped.push(result.id),
-            _ => failures.push(format!(
-                "{}: {} {} {:?}",
-                result.id, result.status, result.detail, result.failures
-            )),
-        }
-    }
-    skipped.sort();
-    let mut expected_skips: Vec<String> = CAPABILITY_SKIPS
-        .iter()
-        .map(|id| (*id).to_string())
-        .chain(DRAFT_SKILL_SKIPS.map(|n| format!("AH-CTK-{n}")))
-        .collect();
-    expected_skips.sort_unstable();
-    assert_eq!(skipped, expected_skips, "draft capability skip set drifted");
-    assert!(failures.is_empty(), "{failures:#?}");
 }

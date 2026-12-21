@@ -306,7 +306,7 @@ twice. Counting only at `post_skill_load` avoids this.
 3. Open a proposal for Fix 1 from `docs/proposals/TEMPLATE.md`, with Fix 2 as the
    alternative considered. Do not start SDK work before it is accepted.
 4. Before adding draft support in the Rust default API, Python, TypeScript or Go, resolve
-   [the failing draft suites](ISSUE-P2-sdk-draft-suites-fail-against-current-draft.md).
+   [the failing draft suites](../fixed/ISSUE-P2-sdk-draft-suites-fail-against-current-draft.md).
    Until then those SDKs cannot reliably verify new draft vectors.
 
 ## Done when

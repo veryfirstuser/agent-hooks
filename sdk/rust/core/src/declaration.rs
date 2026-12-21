@@ -4064,12 +4064,6 @@ mod tests {
         }
     }
 
-    /// Advisory (the draft-tests job): the draft's examples.
-    #[test]
-    fn draft_only_host_declaration_examples_load() {
-        host_declaration_examples_load(&SpecVersion::Draft);
-    }
-
     fn host_declaration_examples_load(spec: &SpecVersion) {
         // Every standalone host declaration example of the bundle
         // passes the document checks (steps 2 to 7) and names its own
@@ -4731,12 +4725,6 @@ mod tests {
         for spec in SpecVersion::RELEASED {
             mirrored_enums_match_record_schema_of(*spec);
         }
-    }
-
-    /// Advisory (the draft-tests job): the draft's record schema.
-    #[test]
-    fn draft_only_mirrored_enums_match_record_schema() {
-        mirrored_enums_match_record_schema_of(SpecVersion::Draft);
     }
 
     fn mirrored_enums_match_record_schema_of(spec: SpecVersion) {

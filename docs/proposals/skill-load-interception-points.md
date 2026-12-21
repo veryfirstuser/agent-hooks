@@ -423,7 +423,7 @@ Constraints on the runtime work:
 - C# and Rust `v08` are pinned to 0.8. They gain the skill hooks only when they
   adopt a version that has them.
 - The draft suites of the Rust, Python, TypeScript and Go SDKs already
-  [fail against the current draft](../bugs/open/ISSUE-P2-sdk-draft-suites-fail-against-current-draft.md)
+  [fail against the current draft](../bugs/fixed/ISSUE-P2-sdk-draft-suites-fail-against-current-draft.md)
   for unrelated reasons. Until that is fixed, those SDKs cannot reliably verify
   new draft vectors.
 

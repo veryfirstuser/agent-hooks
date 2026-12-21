@@ -3,7 +3,7 @@
 **Date:** 2026-12-21
 **Analyzed at:** commit `79aa6d9`
 
-## Status: Open
+## Status: Fixed
 ## Priority: P2 (proposed, not triaged)
 ## Component: Rust core, CTK harness, Python, TypeScript and Go SDKs
 ## Category: SDKs lag the draft specification
@@ -31,6 +31,10 @@ harness still use the old ones. Some draft tests also still expect older draft f
 | TypeScript | 92 | 85 vectors (one test each) and 7 schema example tests |
 
 There are 117 draft vectors. TypeScript fails the same ones except `AH-CTK-095`.
+
+**Rechecked** on 2026-12-21 at `7c15873`: the same 99 cases and the same vectors fail.
+`AH-CTK-190` to `203` are skipped. Required suites have 0 failures. Tests added since the
+baseline raise four passed counts: Rust 348, Python 367, TypeScript 291, Go 274.
 
 ## Causes: conformance vectors
 
@@ -184,6 +188,39 @@ Failing draft vectors today (`AH-CTK-` prefix omitted):
 
 ## Done when
 
-- [ ] The draft suites pass in all four SDKs, or draft support is removed by decision
-- [ ] Required suites match or exceed the baseline, with 0 failures
-- [ ] `CHANGELOG.md` records any user-visible change
+- [x] The draft suites pass in all four SDKs, or draft support is removed by decision
+- [x] Required suites match or exceed the baseline, with 0 failures
+- [x] `CHANGELOG.md` records any user-visible change
+
+## Resolution
+
+Fixed on 2026-12-21. Instead of patching the draft rules into the 0.1 emitters, the SDKs now
+run the draft on the Rust 0.8 runtime. This answers the question under "Suggested order of
+changes": they get both 0.8 and the current draft.
+
+- **Rust** (`047db4a`): the opt-in `draft` feature compiles the 0.8 runtime against the draft
+  contracts, skill points included.
+- **Shared runtime** (`07fa9db`, `2b99140`): `hosted` lets another language run the user code
+  while Rust keeps every rule. The scripted agent and the assertions are shared too.
+- **Python** (`4641d18`, `423e028`), **TypeScript** (`1c3f4c9`) and **Go** (`4d0dec0`): a new
+  `HookEmitter` runs 0.8 and the draft. `InterceptionEmitter` and its 0.1 behavior are
+  unchanged.
+- **Outdated tests:** the 7 TypeScript tests now check the current draft rules. The 4 Rust
+  tests and the old draft suite test in each SDK checked the 0.1 API against draft files; tests
+  of the draft API replace them. No required test was removed.
+
+**Not covered:** the 0.1 emitters still accept `agent-hooks/draft` and run the old snapshot. See
+[the follow-up](../open/existing-ISSUE-P3-sdk-old-emitters-accept-outdated-draft.md).
+
+**Proof:** the 131 draft vectors (14 skill vectors were added since the count above) and the
+117 vectors of 0.8 have 0 failures in the four SDKs. Each SDK skips `AH-CTK-110` to `113` (incremental output); TypeScript also skips
+`090`, `091` and `095`, whose integers JavaScript cannot hold.
+
+| Required suite | Passed | Failed | Skipped |
+| --- | --- | --- | --- |
+| Rust (`--skip draft_`) | 362 | 0 | 0 |
+| Rust, spec 0.8 without Tokio | 80 | 0 | 0 |
+| Python (`-m "not draft"`) | 404 | 0 | 6 |
+| TypeScript (`test/*.mjs`, counting subtests) | 441 | 0 | 0 |
+| Go (`-skip DraftSuite`, counting subtests) | 306 | 0 | 6 |
+| C# | 441 | 0 | 0 |

@@ -7,8 +7,8 @@
 //! of the frozen 0.1 bundle. Guards the
 //! machine-readable registry against silent drift in either direction
 //! (a variant added without registering it, or a registry entry with
-//! no emitting code). The released bundles gate; the draft's inventories
-//! are checked by the `draft_only_*` tests, which the advisory job runs.
+//! no emitting code). `draft_runtime.rs` checks the draft's inventories against
+//! the draft API.
 
 use agent_hooks::{HostError, SpecVersion};
 use std::collections::BTreeSet;
@@ -18,9 +18,7 @@ use common::{spec_path, vocabulary};
 
 fn emitted_host_errors() -> BTreeSet<String> {
     // Every variant, in declaration order. A new variant must be added
-    // here AND to the draft's HostErrorReason TypeSpec enum; this test is
-    // the tripwire. 0.1 is frozen, so a new variant that 0.1 does not
-    // list must only be emitted under the draft.
+    // here; this test is the tripwire. 0.1 is frozen, so it lists them all.
     let variants = [
         HostError::ContextInvalid,
         HostError::InterceptorFailed,
@@ -60,11 +58,6 @@ fn host_error_variants_match_reserved_reasons_registry() {
     for spec in SpecVersion::RELEASED {
         host_error_variants_match_registry_of(*spec);
     }
-}
-
-#[test]
-fn draft_only_host_error_variants_match_reserved_reasons_registry() {
-    host_error_variants_match_registry_of(SpecVersion::Draft);
 }
 
 /// §6.3: a released version without the failure posture has no

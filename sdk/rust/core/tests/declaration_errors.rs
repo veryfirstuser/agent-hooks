@@ -5,9 +5,8 @@
 //! error inventory of every specification bundle this build supports, in
 //! pipeline order: the generated `DeclarationErrorCode.json` of a
 //! TypeSpec bundle, `declaration-errors.json` of the frozen 0.1 bundle. The tripwire against silent drift in
-//! either direction, like `reserved_reasons.rs` for §11. The released
-//! bundles gate; the draft's inventory is checked by the `draft_only_*`
-//! test, which the advisory job runs.
+//! either direction, like `reserved_reasons.rs` for §11. `draft_runtime.rs`
+//! checks the draft's inventory against the draft API.
 
 use agent_hooks::{DeclarationErrorClass, SpecVersion};
 
@@ -66,9 +65,4 @@ fn declaration_error_classes_match_registry() {
         assert!(c.code().starts_with("declaration_error:"));
         assert_eq!(DeclarationErrorClass::from_code(c.code()), Some(c));
     }
-}
-
-#[test]
-fn draft_only_declaration_error_classes_match_registry() {
-    declaration_error_classes_match_registry_of(SpecVersion::Draft);
 }
