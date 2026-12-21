@@ -929,10 +929,35 @@ class InterceptionEmitter:
                 cancelled = _Outcome(
                     Verdict.host_error(HostError.INTERCEPTOR_FAILED, "CancelledError")
                 )
-                self._append(self._finalize(ctx, cancelled, input_identity))
+                self._record(ctx, cancelled, input_identity)
                 raise
+            except Exception as e:  # noqa: BLE001 — safety net: no failure leaves without a deny
+                outcome = _Outcome(
+                    Verdict.host_error(
+                        HostError.INTERCEPTOR_FAILED,
+                        f"dispatch failed: {type(e).__name__} (see spec §6.3)",
+                    )
+                )
+        return self._record(ctx, outcome, input_identity)
 
-        record = self._finalize(ctx, outcome, input_identity)
+    def _record(
+        self, ctx: AgentContext, outcome: _Outcome, input_identity: str | None
+    ) -> InterceptionRecord:
+        """Build and deliver the record. When it cannot be built, the
+        emission is denied with the §10.3 host-failure record instead,
+        so no emission ends without one."""
+        try:
+            record = self._finalize(ctx, outcome, input_identity)
+        except Exception as e:  # noqa: BLE001 — safety net: see above
+            known = _envelope_only(ctx)
+            timestamp = ctx.get("timestamp")
+            return self.record_host_failure(
+                known.get("interception_point", ""),
+                f"record could not be built: {type(e).__name__} (see spec §10.3)",
+                session_id=known.get("session", {}).get("id"),
+                sequence=known.get("sequence"),
+                timestamp=timestamp if isinstance(timestamp, str) else None,
+            )
         return self._append(record)
 
     def record_host_failure(
@@ -1043,11 +1068,15 @@ class InterceptionEmitter:
 
     def _compute_identity(self, ctx: AgentContext) -> str | None:
         """Provider output for ``ctx`` (§10.1); ``None`` iff the provider
-        is ``None``. Raises on a §10.2 value-domain rejection."""
+        is ``None``. Raises on a §10.2 value-domain rejection, or when a
+        custom provider fails or returns a non-string."""
         if self._identity is None:
             return None
         if isinstance(self._identity, IdentityProvider):
-            return self._identity.fn(ctx)
+            identity = self._identity.fn(ctx)
+            if not isinstance(identity, str):
+                raise TypeError("identity provider returned a non-string (see spec §10.1)")
+            return identity
         return _core.context_identity(dumps(ctx))
 
     def _finalize(
@@ -1071,8 +1100,8 @@ class InterceptionEmitter:
         self._stamp_declaration(options)
         if isinstance(self._identity, IdentityProvider) and input_identity is not None:
             try:
-                options["enforced_identity"] = self._identity.fn(ctx)
-            except Exception:  # noqa: BLE001 — honest absence over failure
+                options["enforced_identity"] = self._compute_identity(ctx)
+            except Exception:  # noqa: BLE001 — the core denies a permit left unbound (§10.1)
                 options["enforced_identity"] = None
         verdict_json = dumps(outcome.combined.to_wire())
         try:
@@ -1532,22 +1561,45 @@ class InterceptionEmitter:
                 False,
             )
 
+        try:
+            echoed, outcome, resolved = res.context_identity, res.outcome, res.verdict
+        except Exception:  # noqa: BLE001 — a result of the wrong type is a resolver failure (§9)
+            return (
+                Verdict.host_error(
+                    HostError.APPROVAL_RESOLVER_FAILED,
+                    f"the resolver returned {type(res).__name__}, not an ApprovalResolution "
+                    "(see spec §9)",
+                ),
+                False,
+            )
         # §9 echo rule (byte-for-byte; None echoes as None).
-        if res.context_identity != identity:
+        if echoed != identity:
             return Verdict.host_error(HostError.APPROVAL_IDENTITY_MISMATCH), False
-        if res.outcome is ApprovalOutcome.UNRESOLVED or res.verdict is None:
+        # §9 step 2: a known outcome, and a verdict exactly when the
+        # outcome is not ``unresolved``.
+        if not isinstance(outcome, ApprovalOutcome) or (resolved is None) != (
+            outcome is ApprovalOutcome.UNRESOLVED
+        ):
+            return (
+                Verdict.host_error(
+                    HostError.APPROVAL_RESOLVER_FAILED,
+                    "the resolution outcome and verdict disagree (see spec §9)",
+                ),
+                False,
+            )
+        if resolved is None:
             return Verdict.host_error(HostError.APPROVAL_UNRESOLVED), False
         try:
             # §9: the resolver's verdict crosses the same §5 gate as an
             # interceptor's.
             rv = Verdict.from_wire(
-                json.loads(_core.validate_verdict(self._spec, dumps(res.verdict.to_wire())))
+                json.loads(_core.validate_verdict(self._spec, dumps(resolved.to_wire())))
             )
         except Exception as e:  # noqa: BLE001 — a resolver verdict that fails the gate denies (§9)
             return Verdict.host_error(HostError.VERDICT_INVALID, _failure_detail(e)), False
         # §9: outcome/decision must agree — approve MUST carry a permit,
         # reject MUST carry a deny.
-        if res.outcome is ApprovalOutcome.APPROVE:
+        if outcome is ApprovalOutcome.APPROVE:
             if not rv.decision.permits:
                 return (
                     Verdict.host_error(

@@ -832,14 +832,15 @@ export class InterceptionEmitter {
     // closed. No interceptor runs on a context the guard rejected.
     let inputIdentity: string | null = null;
     let outcome: DispatchOutcome | null = null;
-    const hit = findNonFinite(ctx);
-    if (hit !== null) {
-      outcome = synthesized(HostError.ContextInvalid, nonFiniteDetail(hit));
-    } else {
-      // §4/§6.3: an invalid envelope is denied before any interceptor
-      // or identity provider sees it; §10.3: input identity binds to
-      // the context BEFORE dispatch.
-      try {
+    // §4/§6.3: an invalid envelope is denied before any interceptor or
+    // identity provider sees it; §10.3: input identity binds to the
+    // context BEFORE dispatch.
+    try {
+      // Inside the try: a getter in the context may throw.
+      const hit = findNonFinite(ctx);
+      if (hit !== null) {
+        outcome = synthesized(HostError.ContextInvalid, nonFiniteDetail(hit));
+      } else {
         native.validateEnvelope(JSON.stringify(ctx));
         // §4: one specification version per emission. The context names
         // a supported version, but not the one this emitter runs under.
@@ -850,17 +851,48 @@ export class InterceptionEmitter {
           );
         }
         inputIdentity = this.identityOf(ctx);
-      } catch (e) {
-        // §10.1/§10.2: envelope invalid, value domain rejected, or the
-        // provider itself failed. Fail closed before any interceptor
-        // runs.
-        outcome = synthesized(...codeAndDetail(e));
       }
+    } catch (e) {
+      // §10.1/§10.2: envelope invalid, value domain rejected, or the
+      // provider itself failed. Fail closed before any interceptor
+      // runs.
+      outcome = synthesized(...codeAndDetail(e));
     }
     const identityFailed = outcome !== null;
     const active = this.active(ctx);
-    if (outcome === null) outcome = await this.dispatch(ctx, active);
+    if (outcome === null) {
+      try {
+        outcome = await this.dispatch(ctx, active);
+      } catch (e) {
+        // Safety net: no failure leaves the emitter without a deny.
+        outcome = synthesized(
+          HostError.InterceptorFailed,
+          `dispatch failed: ${errorTypeName(e)} (see spec §6.3)`,
+        );
+      }
+    }
+    let record: InterceptionRecord;
+    try {
+      record = this.buildRecord(ctx, outcome, inputIdentity, identityFailed, active);
+    } catch (e) {
+      // Safety net: a record that cannot be built is a deny with the
+      // §10.3 host-failure record, never an emission without one.
+      return this.recordHostFailure(
+        pointOf(ctx) ?? ("" as InterceptionPoint),
+        { ...knownEnvelope(ctx), detail: `record could not be built: ${errorTypeName(e)} (see spec §10.3)` },
+      );
+    }
+    return this.deliver(record);
+  }
 
+  /** The §10.3 record of a decided emission. */
+  private buildRecord(
+    ctx: AgentContext,
+    outcome: DispatchOutcome,
+    inputIdentity: string | null,
+    identityFailed: boolean,
+    active: Bound[],
+  ): InterceptionRecord {
     const providerName =
       this.identity === null ? null : this.identity === JCS_SHA256 ? JCS_SHA256 : this.identity.name;
     const meta: FinalizeMeta = {
@@ -868,8 +900,8 @@ export class InterceptionEmitter {
       identity_provider: providerName,
       enforced_identity:
         // Custom providers only; the core computes jcs-sha256 itself.
-        // A provider that fails here yields honest absence (§10.1) —
-        // the pre-dispatch failure path already denies.
+        // A provider that fails here leaves null, and the core denies a
+        // permit left unbound (§10.1).
         !identityFailed && this.identity !== null && this.identity !== JCS_SHA256
           ? this.tryCustomIdentity(ctx)
           : null,
@@ -904,7 +936,7 @@ export class InterceptionEmitter {
     } else {
       record = finalize(ctx, outcome.combined, this.mode, meta);
     }
-    return this.deliver(record);
+    return record;
   }
 
   /** §10.3/§11 host projection failure: synthesize and deliver the
@@ -1449,8 +1481,9 @@ export class InterceptionEmitter {
   private identityOf(ctx: AgentContext): string | null {
     if (this.identity === null) return null;
     if (this.identity === JCS_SHA256) return native.contextIdentity(JSON.stringify(ctx));
+    let identity: unknown;
     try {
-      return this.identity.fn(ctx);
+      identity = this.identity.fn(ctx);
     } catch (e) {
       // §14/TM-09: exception *type* only — a provider error message can
       // embed the context it was hashing.
@@ -1459,6 +1492,13 @@ export class InterceptionEmitter {
         `identity provider failed: ${errorTypeName(e)} (see spec §10.1)`,
       );
     }
+    if (typeof identity !== "string") {
+      throw new AgentHooksCoreError(
+        HostError.ContextInvalid,
+        "identity provider returned a non-string (see spec §10.1)",
+      );
+    }
+    return identity;
   }
 
   /** Consult the approval seam for a liftable deny (§9), when the
@@ -1522,22 +1562,38 @@ export class InterceptionEmitter {
       return fail(HostError.ApprovalResolverFailed, errorTypeName(e));
     }
 
+    let echoed, outcome, resolved;
+    try {
+      ({ context_identity: echoed, outcome, verdict: resolved } = res);
+    } catch {
+      // null, undefined, or a getter that throws (§9).
+      return fail(
+        HostError.ApprovalResolverFailed,
+        "the resolver returned no readable resolution (see spec §9)",
+      );
+    }
     // §9 echo rule (byte-for-byte; null echoes as null).
-    if ((res.context_identity ?? null) !== identity) {
+    if ((echoed ?? null) !== identity) {
       return fail(HostError.ApprovalIdentityMismatch);
     }
-    if (!res.verdict || res.outcome === ApprovalOutcome.Unresolved) {
-      return fail(HostError.ApprovalUnresolved);
+    // §9 step 2: a known outcome, and a verdict exactly when the outcome
+    // is not `unresolved`.
+    if (
+      !Object.values(ApprovalOutcome).includes(outcome) ||
+      (resolved == null) !== (outcome === ApprovalOutcome.Unresolved)
+    ) {
+      return fail(HostError.ApprovalResolverFailed, "the resolution outcome and verdict disagree (see spec §9)");
     }
+    if (resolved == null) return fail(HostError.ApprovalUnresolved);
     // §9: the resolver's verdict crosses the same §5 gate as an
     // interceptor's, and outcome/decision must agree (approve MUST
     // carry a permit, reject MUST carry a deny).
-    const rv = this.gate(res.verdict);
+    const rv = this.gate(resolved);
     if (isHostSynthesized(rv)) {
       return fail(HostError.VerdictInvalid, rv.message ?? undefined);
     }
     let permitted: boolean;
-    if (res.outcome === ApprovalOutcome.Approve) {
+    if (outcome === ApprovalOutcome.Approve) {
       if (!permits(rv.decision)) return fail(HostError.VerdictInvalid, "approve with a block verdict");
       permitted = true;
     } else {
@@ -1545,6 +1601,22 @@ export class InterceptionEmitter {
       permitted = false;
     }
     return { consulted: true, verdict: rv, permitted };
+  }
+}
+
+/** The envelope facts of `ctx` that can be read safely, for a §10.3
+ * host-failure record. */
+function knownEnvelope(ctx: AgentContext): HostFailure {
+  try {
+    const { session, sequence, timestamp } = ctx as Record<string, unknown>;
+    const id = (session as { id?: unknown } | null | undefined)?.id;
+    return {
+      ...(typeof id === "string" ? { session_id: id } : {}),
+      ...(Number.isSafeInteger(sequence) ? { sequence: sequence as number } : {}),
+      ...(typeof timestamp === "string" ? { timestamp } : {}),
+    };
+  } catch {
+    return {};
   }
 }
 

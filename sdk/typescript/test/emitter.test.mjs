@@ -1325,3 +1325,89 @@ test("a core message is kept", async () => {
   assert.equal(r.verdict.reason, HostError.VerdictInvalid);
   assert.match(r.verdict.message, /decision/);
 });
+
+// --- a bad seam result ends in a recorded deny, never an exception ---
+
+async function deniedAndRecorded(em, reason, c = ctx()) {
+  const r = await em.emitUnchecked(c);
+  assert.equal(r.verdict.decision, Decision.Deny);
+  assert.equal(r.verdict.reason, reason);
+  assert.deepEqual(em.takeRecords(), [r]);
+  assert.ok(!JSON.stringify(r).includes("SECRET"));
+  return r;
+}
+
+const escalatingWith = (resolve) => {
+  const em = new InterceptionEmitter(SPEC_VERSION_DRAFT, EnforcementMode.Enforce, { resolve });
+  em.register({ intercept: () => Verdict.escalate("check") });
+  return em;
+};
+
+test("an unreadable resolver result is a resolver failure (§9)", async () => {
+  const throwing = Object.defineProperty({}, "context_identity", { get: leak });
+  for (const result of [null, undefined, throwing]) {
+    await deniedAndRecorded(escalatingWith(() => result), HostError.ApprovalResolverFailed);
+  }
+});
+
+test("a resolution's outcome and verdict must agree (§9 step 2)", async () => {
+  const allow = { decision: "allow" };
+  const { ApprovalResolverFailed, ApprovalUnresolved } = HostError;
+  for (const [outcome, verdict, reason] of [
+    ["maybe", allow, ApprovalResolverFailed],
+    [undefined, undefined, ApprovalResolverFailed],
+    [ApprovalOutcome.Approve, undefined, ApprovalResolverFailed],
+    [ApprovalOutcome.Approve, null, ApprovalResolverFailed],
+    [ApprovalOutcome.Unresolved, allow, ApprovalResolverFailed],
+    [ApprovalOutcome.Unresolved, undefined, ApprovalUnresolved],
+  ]) {
+    const em = escalatingWith((req) => ({ context_identity: req.context_identity, outcome, verdict }));
+    await deniedAndRecorded(em, reason);
+  }
+});
+
+test("an identity provider returning a non-string denies (§10.1)", async () => {
+  for (const value of [null, undefined, 5, {}]) {
+    const em = new InterceptionEmitter(SPEC_VERSION_DRAFT);
+    em.setIdentityProvider({ name: "keyed", fn: () => value });
+    em.register({ intercept: () => ({ decision: "allow" }) });
+    const r = await deniedAndRecorded(em, HostError.ContextInvalid);
+    assert.equal(r.input_identity, null);
+  }
+});
+
+test("an identity provider failing after dispatch denies a permit (§10.1)", async () => {
+  for (const second of [leak, () => null]) {
+    let calls = 0;
+    const em = new InterceptionEmitter(SPEC_VERSION_DRAFT);
+    em.setIdentityProvider({ name: "keyed", fn: () => (++calls === 1 ? "id" : second()) });
+    em.register({ intercept: () => ({ decision: "allow" }) });
+    const r = await deniedAndRecorded(em, HostError.ContextInvalid);
+    assert.equal(calls, 2);
+    assert.equal(r.input_identity, "id");
+    assert.equal(r.enforced_identity, null);
+    assert.equal(r.decided_by, null);
+  }
+});
+
+test("a context that throws or loops is a recorded deny", async () => {
+  const throwing = ctx();
+  Object.defineProperty(throwing.tool_call.args, "k", { enumerable: true, get: leak });
+  const cyclic = ctx();
+  cyclic.tool_call.args.self = cyclic;
+  for (const c of [throwing, cyclic]) {
+    const em = new InterceptionEmitter(SPEC_VERSION_DRAFT);
+    em.register({ intercept: () => ({ decision: "allow" }) });
+    const r = await deniedAndRecorded(em, HostError.ContextInvalid, c);
+    assert.equal(r.interception_point, "pre_tool_call");
+    assert.equal(r.session_id, "s");
+  }
+});
+
+test("an unexpected dispatch failure is a recorded deny", async () => {
+  const em = new InterceptionEmitter(SPEC_VERSION_DRAFT);
+  em.register({ intercept: () => ({ decision: "allow" }) });
+  em.dispatch = async () => leak();
+  const r = await deniedAndRecorded(em, HostError.InterceptorFailed);
+  assert.match(r.verdict.message, /LeakyError/);
+});

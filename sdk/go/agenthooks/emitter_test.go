@@ -980,3 +980,98 @@ func TestCoreMessageIsKept(t *testing.T) {
 		t.Errorf("verdict = %+v, want the core's message", rec.Verdict)
 	}
 }
+
+// rawResolver returns a resolution as given, with the identity echoed.
+type rawResolver struct{ res ApprovalResolution }
+
+func (r rawResolver) Resolve(_ context.Context, req ApprovalRequest) (ApprovalResolution, error) {
+	r.res.ContextIdentity = req.ContextIdentity
+	return r.res, nil
+}
+
+// TestResolutionOutcomeAndVerdictMustAgree covers §9 validation step 2.
+func TestResolutionOutcomeAndVerdictMustAgree(t *testing.T) {
+	allow := AllowVerdict
+	for _, c := range []struct {
+		name   string
+		res    ApprovalResolution
+		reason HostError
+	}{
+		{"unknown outcome", ApprovalResolution{Outcome: "maybe", Verdict: &allow}, ErrApprovalResolverFailed},
+		{"zero value", ApprovalResolution{}, ErrApprovalResolverFailed},
+		{"approve without verdict", ApprovalResolution{Outcome: Approve}, ErrApprovalResolverFailed},
+		{"unresolved with verdict", ApprovalResolution{Outcome: Unresolved, Verdict: &allow}, ErrApprovalResolverFailed},
+		{"unresolved", ApprovalResolution{Outcome: Unresolved}, ErrApprovalUnresolved},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := NewInterceptionEmitter(SpecVersionDraft, Enforce, rawResolver{c.res})
+			e.Register(scripted{Escalate("check", "")})
+			rec := emit(t, e, testCtx())
+			if rec.Verdict.Decision != Deny || rec.Verdict.Reason != string(c.reason) {
+				t.Errorf("verdict = %+v, want deny %s", rec.Verdict, c.reason)
+			}
+		})
+	}
+}
+
+// TestIdentityProviderPanicDenies covers §10.1 before and after dispatch.
+func TestIdentityProviderPanicDenies(t *testing.T) {
+	for _, failing := range []int{1, 2} {
+		calls := 0
+		e := NewInterceptionEmitter(SpecVersionDraft, Enforce, nil)
+		e.SetIdentityProvider(&IdentityProvider{Name: "keyed", Compute: func(AgentContext) (string, error) {
+			if calls++; calls == failing {
+				panic("SECRET")
+			}
+			return "id", nil
+		}})
+		e.Register(scripted{AllowVerdict})
+		rec := emit(t, e, testCtx())
+		if rec.Verdict.Decision != Deny || rec.Verdict.Reason != string(ErrContextInvalid) {
+			t.Errorf("call %d: verdict = %+v, want deny %s", failing, rec.Verdict, ErrContextInvalid)
+		}
+		if strings.Contains(rec.Verdict.Message, "SECRET") || rec.EnforcedIdentity != nil || rec.DecidedBy != nil {
+			t.Errorf("call %d: record = %+v", failing, rec)
+		}
+		if n := len(e.TakeRecords()); n != 1 {
+			t.Errorf("call %d: %d records, want 1", failing, n)
+		}
+	}
+}
+
+// panickyValue panics while it is encoded.
+type panickyValue struct{}
+
+func (panickyValue) MarshalJSON() ([]byte, error) { panic("SECRET") }
+
+// TestUnencodableInputIsARecordedDeny covers the emitter's safety net.
+func TestUnencodableInputIsARecordedDeny(t *testing.T) {
+	leaky, panicky := testCtx(), testCtx()
+	leaky["tool_call"].(map[string]any)["args"] = leakyValue{}
+	panicky["tool_call"].(map[string]any)["args"] = panickyValue{}
+	for _, c := range []struct {
+		name        string
+		interceptor Interceptor
+		actx        AgentContext
+		reason      HostError
+	}{
+		{"context fails to marshal", scripted{AllowVerdict}, leaky, ErrContextInvalid},
+		{"context panics", scripted{AllowVerdict}, panicky, ErrContextInvalid},
+		{"verdict panics", scripted{transformVerdict("$target", panickyValue{})}, testCtx(), ErrInterceptorFailed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := NewInterceptionEmitter(SpecVersionDraft, Enforce, nil)
+			e.Register(c.interceptor)
+			rec := emit(t, e, c.actx)
+			if rec.Verdict.Decision != Deny || rec.Verdict.Reason != string(c.reason) {
+				t.Errorf("verdict = %+v, want deny %s", rec.Verdict, c.reason)
+			}
+			if strings.Contains(rec.Verdict.Message, "SECRET") {
+				t.Errorf("payload leaked: %q", rec.Verdict.Message)
+			}
+			if rec.SessionID != "s" || rec.InterceptionPoint != PreToolCall || len(e.TakeRecords()) != 1 {
+				t.Errorf("record = %+v, want one with the known envelope", rec)
+			}
+		})
+	}
+}

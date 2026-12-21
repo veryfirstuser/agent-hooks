@@ -258,7 +258,24 @@ pub fn finalize(
                 None
             }
         },
-        Some(_) => meta.enforced_identity,
+        Some(_) => {
+            // §10.1: a declared provider that fails after dispatch must
+            // not silently unbind a permitted action. A null input
+            // identity is the pre-dispatch rejection, already denied.
+            if meta.enforced_identity.is_none()
+                && meta.input_identity.is_some()
+                && verdict.decision.permits()
+            {
+                verdict = Verdict::host_error(
+                    HostError::ContextInvalid,
+                    Some("identity provider failed after dispatch (see spec §10.1)".into()),
+                );
+                decided_by = None;
+            }
+            // An emission rejected before dispatch records no identity
+            // (§10.3), whatever a retried provider returned.
+            meta.input_identity.as_ref().and(meta.enforced_identity)
+        }
         None => None,
     };
     let input_identity = if envelope_invalid.is_some() {

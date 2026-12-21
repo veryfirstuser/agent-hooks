@@ -84,8 +84,15 @@ func (p *IdentityProvider) name() *string {
 
 // compute returns the provider's identity for actx; (nil, nil) for the
 // null provider. The default provider fails closed
-// (host_error:context_invalid) on a non-I-JSON projection (§10.2).
-func (p *IdentityProvider) compute(actx AgentContext) (*string, error) {
+// (host_error:context_invalid) on a non-I-JSON projection (§10.2). A
+// custom provider that panics is a provider failure (§10.1).
+func (p *IdentityProvider) compute(actx AgentContext) (id *string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			id, err = nil, &CoreError{Code: string(ErrContextInvalid),
+				Detail: fmt.Sprintf("identity provider panicked: %T (see spec §10.1)", r)}
+		}
+	}()
 	if p == nil {
 		return nil, nil
 	}
@@ -645,9 +652,47 @@ func (e *InterceptionEmitter) Emit(ctx context.Context, actx AgentContext) (Emit
 //
 // On transform in enforce mode, actx is mutated in place (target and the
 // aliased L1 field rewritten) so the caller's action consumes the
-// transformed value. A non-nil error is an infrastructure failure only
-// (JSON marshalling or core invocation), never a verdict outcome.
+// transformed value.
+//
+// An emission whose record cannot be built, for example because the
+// context does not marshal, is denied with the §10.3 host-failure record.
+// A non-nil error means not even that record could be built.
 func (e *InterceptionEmitter) EmitUnchecked(ctx context.Context, actx AgentContext) (InterceptionRecord, error) {
+	rec, err := e.decide(ctx, actx)
+	if err == nil {
+		return e.deliver(rec), nil
+	}
+	known := HostFailure{Detail: "record could not be built: " + failureDetail(err) + " (see spec §10.3)"}
+	if session, ok := actx["session"].(map[string]any); ok {
+		known.SessionID, _ = session["id"].(string)
+	}
+	if n, ok := actx["sequence"].(int64); ok {
+		known.Sequence = &n
+	}
+	known.Timestamp, _ = actx["timestamp"].(string)
+	return e.RecordHostFailure(actx.InterceptionPoint(), known)
+}
+
+// safeDispatch is the safety net under dispatch: a panic no seam caught
+// is a deny, never an emission without a record (§6.3).
+func (e *InterceptionEmitter) safeDispatch(ctx context.Context, actx AgentContext) (out dispatchOutcome) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = dispatchOutcome{combined: HostErrorVerdict(ErrInterceptorFailed,
+				fmt.Sprintf("dispatch panicked: %T (see spec §6.3)", r))}
+		}
+	}()
+	return e.dispatch(ctx, actx)
+}
+
+// decide runs the emission and builds its record without delivering it.
+func (e *InterceptionEmitter) decide(ctx context.Context, actx AgentContext) (rec InterceptionRecord, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			rec, err = InterceptionRecord{}, &CoreError{Code: string(ErrContextInvalid),
+				Detail: fmt.Sprintf("panic: %T", r)}
+		}
+	}()
 	// §4/§6.3: an invalid envelope is denied before any interceptor
 	// or identity provider sees it. §10.3: input identity binds to the
 	// context BEFORE dispatch, so neither interceptor mutation nor
@@ -682,7 +727,7 @@ func (e *InterceptionEmitter) EmitUnchecked(ctx context.Context, actx AgentConte
 			outcome = dispatchOutcome{combined: coreErrVerdict(idErr, ErrContextInvalid)}
 			inputID = nil
 		} else {
-			outcome = e.dispatch(ctx, actx)
+			outcome = e.safeDispatch(ctx, actx)
 		}
 	}
 
@@ -704,8 +749,9 @@ func (e *InterceptionEmitter) EmitUnchecked(ctx context.Context, actx AgentConte
 	if e.identity != nil && e.identity.Compute != nil {
 		// Custom providers only: finalize cannot invoke the host
 		// function, so pass the post-composition identity explicitly
-		// (§10.3). The default provider's is computed core-side.
-		if enforcedID, err := e.identity.Compute(actx); err == nil {
+		// (§10.3). The default provider's is computed core-side. Left
+		// absent on failure: the core denies a permit left unbound.
+		if enforcedID, err := e.identity.compute(actx); err == nil {
 			opts["enforced_identity"] = enforcedID
 		}
 	}
@@ -725,11 +771,10 @@ func (e *InterceptionEmitter) EmitUnchecked(ctx context.Context, actx AgentConte
 	if err != nil {
 		return InterceptionRecord{}, err
 	}
-	var rec InterceptionRecord
 	if err := json.Unmarshal([]byte(recJSON), &rec); err != nil {
 		return InterceptionRecord{}, err
 	}
-	return e.deliver(rec), nil
+	return rec, nil
 }
 
 // HostFailure carries the envelope facts for RecordHostFailure: what
@@ -1445,7 +1490,13 @@ func (e *InterceptionEmitter) consult(ctx context.Context, actx AgentContext, ve
 	if !identityEqual(res.ContextIdentity, identity) {
 		return HostErrorVerdict(ErrApprovalIdentityMismatch, ""), true, false
 	}
-	if res.Verdict == nil || res.Outcome == Unresolved {
+	// §9 step 2: a known outcome, and a verdict exactly when the outcome
+	// is not unresolved.
+	known := res.Outcome == Approve || res.Outcome == Reject || res.Outcome == Unresolved
+	if !known || (res.Verdict == nil) != (res.Outcome == Unresolved) {
+		return HostErrorVerdict(ErrApprovalResolverFailed, "the resolution outcome and verdict disagree (see spec §9)"), true, false
+	}
+	if res.Outcome == Unresolved {
 		return HostErrorVerdict(ErrApprovalUnresolved, ""), true, false
 	}
 	// §9: the resolver's verdict crosses the same §5 gate as an

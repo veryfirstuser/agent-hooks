@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from agent_hooks import (
     EmitOutcome,
     IdentityProvider,
     InterceptionEmitter,
+    InterceptionRecord,
     Transform,
     Verdict,
 )
@@ -262,3 +264,109 @@ def test_core_message_is_kept() -> None:
     record = asyncio.run(em.emit_unchecked(_ctx()))
     assert record.verdict.reason == "host_error:verdict_invalid"
     assert "decision" in (record.verdict.message or "")
+
+
+# --- a bad seam result ends in a recorded deny, never an exception ---
+
+
+def _denied(em: InterceptionEmitter, ctx: AgentContext | None = None) -> InterceptionRecord:
+    record = asyncio.run(em.emit_unchecked(ctx if ctx is not None else _ctx()))
+    assert not record.proceeds
+    assert em.results == [record]
+    return record
+
+
+@pytest.mark.parametrize("result", [None, "approve", {}, 5])
+def test_resolver_result_of_the_wrong_type_is_a_resolver_failure(result: Any) -> None:
+    class Bad:
+        def resolve(self, request: ApprovalRequest) -> Any:
+            return result
+
+    em = InterceptionEmitter(spec=SPEC_VERSION_DRAFT, resolver=Bad())
+    em.register(Scripted(Verdict.escalate(reason="check")))
+    record = _denied(em)
+    assert record.verdict.reason == "host_error:approval_resolver_failed"
+    assert type(result).__name__ in (record.verdict.message or "")
+
+
+@pytest.mark.parametrize(
+    ("outcome", "verdict"),
+    [
+        ("maybe", Verdict(decision=Decision.ALLOW)),
+        (ApprovalOutcome.APPROVE, None),
+        (ApprovalOutcome.UNRESOLVED, Verdict(decision=Decision.ALLOW)),
+    ],
+)
+def test_resolution_outcome_and_verdict_must_agree(outcome: Any, verdict: Any) -> None:
+    # §9 validation order, step 2.
+    class Bad:
+        def resolve(self, request: ApprovalRequest) -> Any:
+            return SimpleNamespace(
+                context_identity=request.context_identity, outcome=outcome, verdict=verdict
+            )
+
+    em = InterceptionEmitter(spec=SPEC_VERSION_DRAFT, resolver=Bad())
+    em.register(Scripted(Verdict.escalate(reason="check")))
+    assert _denied(em).verdict.reason == "host_error:approval_resolver_failed"
+
+
+@pytest.mark.parametrize("value", [None, 5, "\ud800"])
+def test_identity_provider_returning_no_valid_string_denies(value: Any) -> None:
+    em = InterceptionEmitter(
+        spec=SPEC_VERSION_DRAFT, identity_provider=IdentityProvider("keyed", lambda _ctx: value)
+    )
+    em.register(Scripted(Verdict(decision=Decision.ALLOW)))
+    record = _denied(em)
+    assert record.verdict.reason == "host_error:context_invalid"
+    assert record.input_identity is None
+
+
+@pytest.mark.parametrize("second", [None, RuntimeError("SECRET")])
+def test_identity_provider_failing_after_dispatch_denies_a_permit(second: Any) -> None:
+    # §10.1: a declared provider must not silently unbind the emission.
+    calls = 0
+
+    def provider(_ctx: AgentContext) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return "id"
+        if isinstance(second, Exception):
+            raise second
+        return second
+
+    em = InterceptionEmitter(
+        spec=SPEC_VERSION_DRAFT, identity_provider=IdentityProvider("keyed", provider)
+    )
+    em.register(Scripted(Verdict(decision=Decision.ALLOW)))
+    record = _denied(em)
+    assert calls == 2
+    assert record.verdict.reason == "host_error:context_invalid"
+    assert record.input_identity == "id"
+    assert record.enforced_identity is None
+    assert record.decided_by is None
+    assert "SECRET" not in dumps(record.to_wire())
+
+
+def test_unexpected_dispatch_failure_is_a_recorded_deny(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def broken(*_args: Any) -> Any:
+        raise RuntimeError("SECRET")
+
+    em = InterceptionEmitter(spec=SPEC_VERSION_DRAFT)
+    em.register(Scripted(Verdict(decision=Decision.ALLOW)))
+    monkeypatch.setattr(InterceptionEmitter, "_dispatch", broken)
+    record = _denied(em)
+    assert record.verdict.reason == "host_error:interceptor_failed"
+    assert "RuntimeError" in (record.verdict.message or "")
+    assert "SECRET" not in dumps(record.to_wire())
+
+
+def test_context_that_cannot_be_serialized_is_a_recorded_deny() -> None:
+    ctx = _ctx()
+    ctx["tool_call"]["args"]["n"] = {1, 2}
+    em = InterceptionEmitter(spec=SPEC_VERSION_DRAFT)
+    em.register(Scripted(Verdict(decision=Decision.ALLOW)))
+    record = _denied(em, ctx)
+    assert record.verdict.reason == "host_error:context_invalid"
+    assert record.interception_point.value == "pre_tool_call"
+    assert record.session_id == "s"

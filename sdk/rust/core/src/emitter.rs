@@ -1854,12 +1854,21 @@ impl InterceptionEmitter {
         if res.context_identity != identity {
             return fail(HostError::ApprovalIdentityMismatch);
         }
-        let Some(rv) = res.verdict else {
-            return fail(HostError::ApprovalUnresolved);
+        // §9 step 2: a verdict is present exactly when the outcome is
+        // not `unresolved`.
+        let rv = match (res.outcome, res.verdict) {
+            (ApprovalOutcome::Unresolved, None) => return fail(HostError::ApprovalUnresolved),
+            (ApprovalOutcome::Unresolved, Some(_)) | (_, None) => {
+                return Consultation::Substituted {
+                    verdict: Box::new(Verdict::host_error(
+                        HostError::ApprovalResolverFailed,
+                        Some("the resolution outcome and verdict disagree (see spec §9)".into()),
+                    )),
+                    permitted: false,
+                }
+            }
+            (_, Some(rv)) => rv,
         };
-        if res.outcome == ApprovalOutcome::Unresolved {
-            return fail(HostError::ApprovalUnresolved);
-        }
         // §9: the resolver's verdict crosses the same §5 gate as an
         // interceptor's, and outcome/decision must agree (approve MUST
         // carry a permit, reject MUST carry a deny).
@@ -2102,6 +2111,107 @@ mod tests {
             r.verdict.reason.as_deref(),
             Some("host_error:approval_identity_mismatch")
         );
+    }
+
+    /// §9 validation order, step 2.
+    #[tokio::test]
+    async fn resolution_outcome_and_verdict_must_agree() {
+        struct Raw(ApprovalOutcome, Option<Verdict>);
+        #[async_trait]
+        impl ApprovalResolver for Raw {
+            async fn resolve(&self, req: ApprovalRequest<'_>) -> ApprovalResolution {
+                ApprovalResolution {
+                    outcome: self.0,
+                    context_identity: req.context_identity.clone(),
+                    verdict: self.1.clone(),
+                }
+            }
+        }
+        for (outcome, verdict, reason) in [
+            (
+                ApprovalOutcome::Approve,
+                None,
+                "host_error:approval_resolver_failed",
+            ),
+            (
+                ApprovalOutcome::Reject,
+                None,
+                "host_error:approval_resolver_failed",
+            ),
+            (
+                ApprovalOutcome::Unresolved,
+                Some(Verdict::allow()),
+                "host_error:approval_resolver_failed",
+            ),
+            (
+                ApprovalOutcome::Unresolved,
+                None,
+                "host_error:approval_unresolved",
+            ),
+        ] {
+            let resolver = Some(Box::new(Raw(outcome, verdict)) as Box<dyn ApprovalResolver>);
+            let mut e =
+                InterceptionEmitter::new(SpecVersion::Draft, EnforcementMode::Enforce, resolver);
+            e.register(Box::new(Scripted(Verdict::escalate(None, None))));
+            let r = e.emit_unchecked(&mut ctx()).await;
+            assert!(!r.proceeds());
+            assert_eq!(r.verdict.reason.as_deref(), Some(reason), "{outcome:?}");
+        }
+    }
+
+    /// §10.1: a provider that fails after dispatch denies a permitted
+    /// action, and leaves an ordinary deny as it is.
+    #[tokio::test]
+    async fn provider_failing_after_dispatch_denies_a_permit() {
+        for (verdict, reason, decided_by) in [
+            (Verdict::allow(), Some("host_error:context_invalid"), None),
+            (
+                transform("$target.url", json!("safe")),
+                Some("host_error:context_invalid"),
+                None,
+            ),
+            (deny(), None, Some(0)),
+        ] {
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+            let provider = IdentityProvider::custom("keyed", move |_| {
+                match calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                    0 => "id".into(),
+                    _ => panic!("SECRET"),
+                }
+            })
+            .unwrap();
+            let mut e =
+                InterceptionEmitter::new(SpecVersion::Draft, EnforcementMode::Enforce, None);
+            e.set_identity_provider(provider).unwrap();
+            e.register(Box::new(Scripted(verdict)));
+            let r = e.emit_unchecked(&mut ctx()).await;
+            assert!(!r.proceeds());
+            assert_eq!(r.verdict.reason.as_deref(), reason);
+            assert_eq!(r.decided_by, decided_by);
+            assert_eq!(r.input_identity.as_deref(), Some("id"));
+            assert!(r.enforced_identity.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn provider_failing_before_dispatch_records_no_identity() {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let provider = IdentityProvider::custom("keyed", move |_| {
+            match calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => panic!("SECRET"),
+                _ => "id".into(),
+            }
+        })
+        .unwrap();
+        let mut e = InterceptionEmitter::new(SpecVersion::Draft, EnforcementMode::Enforce, None);
+        e.set_identity_provider(provider).unwrap();
+        e.register(Box::new(Scripted(Verdict::allow())));
+        let r = e.emit_unchecked(&mut ctx()).await;
+        assert_eq!(
+            r.verdict.reason.as_deref(),
+            Some("host_error:context_invalid")
+        );
+        assert!(r.input_identity.is_none() && r.enforced_identity.is_none());
     }
 
     #[tokio::test]

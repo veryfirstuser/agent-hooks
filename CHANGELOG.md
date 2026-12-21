@@ -144,6 +144,13 @@ version is refused as before.
   message of an error raised by user code, such as a value that fails to
   serialize or a custom identity provider. It carries the error's type name
   (§6.3). Messages from the core are unchanged.
+- Rust, Python, TypeScript and Go SDKs: a bad result from an approval
+  resolver or a custom identity provider always ends in a recorded deny.
+  Some escaped as exceptions before. An identity provider that fails after
+  dispatch now denies a permitted action (§10.1), and a resolution whose
+  outcome and verdict disagree is `host_error:approval_resolver_failed`
+  (§9). In Go, `EmitUnchecked` returns a denied record, not an error, for a
+  context that does not marshal.
 - .NET SDK: additive public API for the posture: `OnError`,
   `BindOptions.OnError`, `BindingContext.OnError` with the previous
   constructors and `Deconstruct` kept as forwarding overloads,

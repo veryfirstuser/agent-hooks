@@ -501,6 +501,21 @@ public sealed class HookEmitterTests
     }
 
     [Fact]
+    public async Task ResolverReturningNullFailsClosedWithARecord()
+    {
+        var emitter = HookEmitter.CreateBuilder()
+            .Use((_, _) => Task.FromResult<HookOutcome>(LiftableDeny()))
+            .WithApprovalResolver(new Resolver(_ => null!))
+            .Build();
+
+        var result = await emitter.EmitAsync(PreToolCall());
+
+        Assert.False(result.Proceeds);
+        Assert.Equal(HostErrors.ApprovalResolverFailed, result.Verdict.Reason);
+        Assert.Equal(VerdictDecision.Deny, result.Record.Verdict.Decision);
+    }
+
+    [Fact]
     public async Task NullRedactorFailsClosedAndExplicitNullTransformValueIsPreserved()
     {
         var resolverCalled = false;
