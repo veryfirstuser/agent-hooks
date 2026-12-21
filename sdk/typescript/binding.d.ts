@@ -9,6 +9,33 @@
  */
 export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1'
 
+/** One emission: `step` returns calls for the host to run, which `answer` settles. */
+export declare class HostedEmission {
+  step(): string
+  answer(id: number, outcome: string, value: string): void
+}
+
+export declare class HostedEmitter {
+  static load(spec: string, documentJson: string, hostJson: string): HostedEmitter
+  declaration(): string
+  emit(requestJson: string): HostedEmission
+  records(): string
+  droppedRecords(): number
+}
+
+/** One conformance vector run against a [`HostedEmitter`] (§13.2). */
+export declare class HostedVectorRun {
+  static create(spec: string, vectorJson: string): HostedVectorRun
+  skipReason(capabilities: Array<string>): string | null
+  document(): string
+  scriptCount(): number
+  intercept(script: number, requestJson: string): string
+  resolve(requestJson: string): string
+  redact(contextJson: string): string
+  next(resultJson?: string | undefined | null): string | null
+  check(recordsJson: string, hostMessagesJson: string, loadError: string | undefined | null, pathsEquivalent: boolean): string
+}
+
 export declare function applyTransform(targetJson: string, path: string, valueJson: string): string
 
 export declare function applyTransformCtx(ctxJson: string, path: string, valueJson: string): string
@@ -61,6 +88,10 @@ export declare function declarationValidate(documentJson: string): string
 export declare function declarationVersions(): string
 
 export declare function finalize(ctxJson: string, verdictJson: string, mode: string, optionsJson: string): string
+
+export declare function hostedMaxJsonDepth(): number
+
+export declare function hostedSpecs(): Array<string>
 
 /**
  * §6.3 typed outcome of a managed interceptor, mapped as the Rust

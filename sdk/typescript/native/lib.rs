@@ -19,6 +19,7 @@
 
 use agent_hooks::declaration::{resolve_surface_only, DeclarationError, HostSurface};
 use agent_hooks::ffi_surface as core;
+use agent_hooks::hosted;
 use agent_hooks::HostDeclaration;
 use napi::{Error, Result, Status};
 use napi_derive::napi;
@@ -170,6 +171,151 @@ pub fn declaration_resolve_surface(document_json: String, surface_json: String) 
     let resolved = resolve_surface_only(&document, &surface).map_err(decl_err)?;
     serde_json::to_string(&resolved)
         .map_err(|e| map_err(("marshal_error".to_owned(), e.to_string())))
+}
+
+// ---- Hook runtime for 0.8 and the draft (`src/hooks.ts`) ------------------
+
+#[napi]
+pub fn hosted_specs() -> Vec<String> {
+    hosted::SUPPORTED_SPECS
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
+#[napi]
+pub fn hosted_max_json_depth() -> u32 {
+    hosted::MAX_JSON_DEPTH as u32
+}
+
+#[napi]
+pub struct HostedEmitter {
+    inner: hosted::Emitter,
+}
+
+#[napi]
+impl HostedEmitter {
+    #[napi(factory)]
+    pub fn load(spec: String, document_json: String, host_json: String) -> Result<Self> {
+        hosted::Emitter::load(&spec, &document_json, &host_json)
+            .map(|inner| Self { inner })
+            .map_err(map_err)
+    }
+
+    #[napi]
+    pub fn declaration(&self) -> &str {
+        self.inner.declaration_json()
+    }
+
+    #[napi]
+    pub fn emit(&self, request_json: String) -> HostedEmission {
+        HostedEmission {
+            inner: self.inner.emit(request_json),
+        }
+    }
+
+    #[napi]
+    pub fn records(&self) -> String {
+        self.inner.buffered_records_json()
+    }
+
+    #[napi]
+    pub fn dropped_records(&self) -> i64 {
+        self.inner.dropped_records() as i64
+    }
+}
+
+/// One emission: `step` returns calls for the host to run, which `answer` settles.
+#[napi]
+pub struct HostedEmission {
+    inner: hosted::Emission,
+}
+
+#[napi]
+impl HostedEmission {
+    #[napi]
+    pub fn step(&mut self) -> Result<String> {
+        self.inner.step().map_err(map_err)
+    }
+
+    #[napi]
+    pub fn answer(&self, id: i64, outcome: String, value: String) -> Result<()> {
+        self.inner
+            .answer(id as u64, &outcome, value)
+            .map_err(map_err)
+    }
+}
+
+/// One conformance vector run against a [`HostedEmitter`] (§13.2).
+#[napi]
+pub struct HostedVectorRun {
+    inner: hosted::ctk::VectorRun,
+}
+
+#[napi]
+impl HostedVectorRun {
+    #[napi(factory)]
+    pub fn create(spec: String, vector_json: String) -> Result<Self> {
+        hosted::ctk::VectorRun::new(&spec, &vector_json)
+            .map(|inner| Self { inner })
+            .map_err(map_err)
+    }
+
+    #[napi]
+    pub fn skip_reason(&self, capabilities: Vec<String>) -> Option<String> {
+        let capabilities: Vec<&str> = capabilities.iter().map(String::as_str).collect();
+        self.inner.skip_reason(&capabilities)
+    }
+
+    #[napi]
+    pub fn document(&self) -> &str {
+        self.inner.document()
+    }
+
+    #[napi]
+    pub fn script_count(&self) -> u32 {
+        self.inner.script_count() as u32
+    }
+
+    #[napi]
+    pub fn intercept(&mut self, script: u32, request_json: String) -> Result<String> {
+        self.inner
+            .intercept(script as usize, &request_json)
+            .map_err(map_err)
+    }
+
+    #[napi]
+    pub fn resolve(&self, request_json: String) -> Result<String> {
+        self.inner.resolve(&request_json).map_err(map_err)
+    }
+
+    #[napi]
+    pub fn redact(&self, context_json: String) -> Result<String> {
+        self.inner.redact(&context_json).map_err(map_err)
+    }
+
+    #[napi]
+    pub fn next(&mut self, result_json: Option<String>) -> Result<Option<String>> {
+        self.inner.next(result_json.as_deref()).map_err(map_err)
+    }
+
+    #[napi]
+    pub fn check(
+        &self,
+        records_json: String,
+        host_messages_json: String,
+        load_error: Option<String>,
+        paths_equivalent: bool,
+    ) -> Result<String> {
+        self.inner
+            .check(
+                &records_json,
+                &host_messages_json,
+                load_error.as_deref(),
+                paths_equivalent,
+            )
+            .map_err(map_err)
+    }
 }
 
 // ---- CTK engine (§13.2) ---------------------------------------------------

@@ -835,6 +835,9 @@ function __napiStampBindingTarget(exportsObject, target) {
 // linked import resolves to `undefined`.
 module.exports.__napiBindingTarget = __napiStampBindingTarget(nativeBinding, __napiLoadedBindingTarget)
 module.exports = nativeBinding
+module.exports.HostedEmission = nativeBinding.HostedEmission
+module.exports.HostedEmitter = nativeBinding.HostedEmitter
+module.exports.HostedVectorRun = nativeBinding.HostedVectorRun
 module.exports.applyTransform = nativeBinding.applyTransform
 module.exports.applyTransformCtx = nativeBinding.applyTransformCtx
 module.exports.canonicalJson = nativeBinding.canonicalJson
@@ -850,6 +853,8 @@ module.exports.declarationResolveSurface = nativeBinding.declarationResolveSurfa
 module.exports.declarationValidate = nativeBinding.declarationValidate
 module.exports.declarationVersions = nativeBinding.declarationVersions
 module.exports.finalize = nativeBinding.finalize
+module.exports.hostedMaxJsonDepth = nativeBinding.hostedMaxJsonDepth
+module.exports.hostedSpecs = nativeBinding.hostedSpecs
 module.exports.managedOutcome = nativeBinding.managedOutcome
 module.exports.normalizeInterceptorResponse = nativeBinding.normalizeInterceptorResponse
 module.exports.validateEnvelope = nativeBinding.validateEnvelope

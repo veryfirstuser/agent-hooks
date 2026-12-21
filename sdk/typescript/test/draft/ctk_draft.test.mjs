@@ -1,7 +1,6 @@
 // Copyright (c) Microsoft. All rights reserved.
 
-// Advisory (the draft-tests job): the full draft suite runs under the
-// draft. Binding tests to a draft revision is #188.
+// Advisory (the draft-tests job): the full draft suite on the hook runtime.
 
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -9,32 +8,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { SPEC_VERSION_DRAFT } from "../../dist/index.js";
-import { loadVectors, runVector, ReferenceHarness } from "../../dist/ctk/index.js";
+import { loadVectors, runHookVector } from "../../dist/ctk/index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const vectors = loadVectors(resolve(here, "../../../../conformance/draft/vectors"));
-const expectedSkips = new Set(["AH-CTK-090", "AH-CTK-091", "AH-CTK-095", "AH-CTK-110", "AH-CTK-111", "AH-CTK-112", "AH-CTK-113"]);
-// No SDK implements the skill points yet, so the reference harness does not
-// declare skill_loads (§3.2).
-for (let n = 190; n <= 203; n++) expectedSkips.add(`AH-CTK-${n}`);
+const capabilities = ["host_declaration", "model_calls", "tool_calls", "skill_loads"];
+// Large integers (090, 091, 095) and incremental output (110 to 113); see hooks.test.mjs.
+const expectedSkips = ["090", "091", "095", "110", "111", "112", "113"].map((n) => `AH-CTK-${n}`);
 
 test("the full draft suite is selected", () => {
   assert.ok(vectors.length > 0);
 });
 
-const skipped = new Set();
+const skipped = [];
 for (const v of vectors) {
   test(`draft ${v.id} ${v.title}`, async () => {
-    const r = await runVector(new ReferenceHarness(SPEC_VERSION_DRAFT), v);
-    if (r.status === "skip") {
-      skipped.add(r.id);
-      assert.ok(expectedSkips.has(r.id), `unexpected skip: ${r.id} (${r.detail})`);
-      return;
-    }
-    assert.equal(r.status, "pass", `${r.status} ${r.detail}\n  ${r.failures.join("\n  ")}`);
+    const r = await runHookVector(SPEC_VERSION_DRAFT, v, capabilities);
+    if (r.status === "skip") skipped.push(r.id);
+    else assert.equal(r.status, "pass", r.failures.join("\n"));
   });
 }
 
 test("draft capability skip set matches the manifest", () => {
-  assert.deepEqual([...skipped].sort(), [...expectedSkips].sort());
+  assert.deepEqual(skipped.sort(), expectedSkips);
 });

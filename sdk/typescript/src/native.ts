@@ -32,7 +32,45 @@ const binding = require("../binding.js") as {
   declarationValidate(documentJson: string): string;
   declarationResolve(documentJson: string, hostJson: string): string;
   declarationResolveSurface(documentJson: string, surfaceJson: string): string;
+  hostedSpecs(): string[];
+  hostedMaxJsonDepth(): number;
+  HostedEmitter: {
+    load(spec: string, documentJson: string, hostJson: string): HostedEmitter;
+  };
+  HostedVectorRun: { create(spec: string, vectorJson: string): HostedVectorRun };
 };
+
+/** The hook runtime for 0.8 and the draft (`hooks.ts`). Methods throw raw errors: call
+ * them through {@link coreCall}. */
+export interface HostedEmitter {
+  declaration(): string;
+  emit(requestJson: string): HostedEmission;
+  records(): string;
+  droppedRecords(): number;
+}
+
+/** One emission: `step` returns calls for the host to run, which `answer` settles. */
+export interface HostedEmission {
+  step(): string;
+  answer(id: number, outcome: string, value: string): void;
+}
+
+/** One conformance vector run against a {@link HostedEmitter} (§13.2). */
+export interface HostedVectorRun {
+  skipReason(capabilities: string[]): string | null;
+  document(): string;
+  scriptCount(): number;
+  intercept(script: number, requestJson: string): string;
+  resolve(requestJson: string): string;
+  redact(contextJson: string): string;
+  next(resultJson: string | null): string | null;
+  check(
+    recordsJson: string,
+    hostMessagesJson: string,
+    loadError: string | null,
+    pathsEquivalent: boolean,
+  ): string;
+}
 
 /** Thrown by every native function on failure. `.code` is the §11
  *  `host_error:*` wire string, or a §7.7.6 `declaration_error:*`
@@ -61,6 +99,11 @@ function wrap<A extends unknown[], R>(fn: (...a: A) => R): (...a: A) => R {
   };
 }
 
+/** Runs `call`, turning a native failure into an {@link AgentHooksCoreError}. */
+export function coreCall<R>(call: () => R): R {
+  return wrap(call)();
+}
+
 export const native = {
   canonicalJson: wrap(binding.canonicalJson),
   contextIdentity: wrap(binding.contextIdentity),
@@ -82,4 +125,8 @@ export const native = {
   declarationValidate: wrap(binding.declarationValidate),
   declarationResolve: wrap(binding.declarationResolve),
   declarationResolveSurface: wrap(binding.declarationResolveSurface),
+  hostedSpecs: binding.hostedSpecs,
+  hostedMaxJsonDepth: binding.hostedMaxJsonDepth,
+  HostedEmitter: binding.HostedEmitter,
+  HostedVectorRun: binding.HostedVectorRun,
 };

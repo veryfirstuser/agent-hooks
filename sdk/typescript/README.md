@@ -149,6 +149,37 @@ text, so the load checks see the integers the file had, but the
 resolved form and a kind resolver receive JavaScript values.
 String-encode 64-bit values in binding configuration too.
 
+## Specification 0.8 and the draft
+
+The `hooks` entry point runs `agent-hooks/0.8`, and `agent-hooks/draft` as an experiment,
+on the Rust hook runtime. Requests and responses are plain objects in the shape the
+specification defines, and every emitter is built from a host declaration.
+
+```ts
+import { HookBlocked, HookEmitter, HookRegistry } from "@responsibleai/agent-hooks/hooks";
+
+const registry = new HookRegistry("agent-hooks/0.8", {
+  capabilities: ["model_calls", "tool_calls"],
+}).addKind("acme.guard", (binding) => checkRequest);
+
+const emitter = HookEmitter.fromDeclarationValue(
+  { spec: "agent-hooks/0.8", bindings: [{ id: "guard", kind: "acme.guard" }] },
+  registry,
+);
+
+try {
+  const { request: effective } = await emitter.emit(request);
+  // Act on `effective`: a hook may have changed the request.
+} catch (e) {
+  if (!(e instanceof HookBlocked)) throw e;
+  // e.result.verdict says why.
+}
+```
+
+An interceptor such as `checkRequest` takes a request and returns a response, for example
+`{ verdict: { decision: "allow" } }`, or a promise of one. A deadline cannot interrupt code
+that blocks the event loop; the emission is still denied once it returns.
+
 ## Native module deployment
 
 The napi-rs native module (`*.node`) ships as per-platform

@@ -188,28 +188,36 @@ test("draft records omit absent metadata while retaining meaningful nulls", asyn
   }
 });
 
-test("context targets equal their hook payloads, including optional-feature variants", async () => {
+test("every context example carries the payload of its point and no removed member", async () => {
+  const payloads = {
+    agent_startup: "agent_init",
+    input: "input",
+    pre_model_call: "messages",
+    post_model_call: "response",
+    pre_tool_call: "tool_call",
+    post_tool_call: "tool_result",
+    pre_skill_load: "skill_load",
+    post_skill_load: "skill_result",
+    output: "output",
+    agent_shutdown: "summary",
+  };
   const examples = path.join(schemaRoot, "examples/AgentContext");
+  const seen = new Set();
   for (const entry of await readdir(examples, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
     const context = JSON.parse(await readFile(path.join(examples, entry.name), "utf8"));
-    let payload;
-    switch (context.interception_point) {
-      case "agent_startup": payload = context.agent_init; break;
-      case "input": payload = context.input; break;
-      case "pre_model_call": payload = context.messages; break;
-      case "post_model_call": payload = context.response; break;
-      case "pre_tool_call": payload = context.tool_call?.args; break;
-      case "post_tool_call": payload = context.tool_result?.value; break;
-      case "output": payload = context.output; break;
-      case "agent_shutdown": payload = context.summary; break;
-      default: assert.fail(`Unknown interception point ${context.interception_point}`);
+    const payload = payloads[context.interception_point];
+    assert.ok(payload, `Unknown interception point ${context.interception_point}`);
+    assert.ok(Object.hasOwn(context, payload), `${entry.name} has no ${payload}`);
+    for (const removed of ["target", "sequence"]) {
+      assert.ok(!Object.hasOwn(context, removed), `${entry.name} has ${removed}`);
     }
-    assert.deepEqual(context.target, payload, entry.name);
+    seen.add(context.interception_point);
   }
+  assert.deepEqual([...seen].sort(), Object.keys(payloads).sort());
 });
 
-test("optional contexts illustrate tools, usage, metadata and tool errors", async () => {
+test("optional contexts illustrate tools, usage and tool errors", async () => {
   const readContext = async (name) =>
     JSON.parse(await readFile(path.join(schemaRoot, "examples/AgentContext", name), "utf8"));
   const beforeModel = await readContext("pre-model-call-with-tools.json");
@@ -223,12 +231,6 @@ test("optional contexts illustrate tools, usage, metadata and tool errors", asyn
   assert.ok(afterModel.usage.completion_tokens > 0);
   assert.equal(afterModel.response.tool_calls[0].id, "search-001");
   assert.equal(afterModel.request_id, "model-request-001");
-
-  const metadata = await readContext("output-with-metadata.json");
-  for (const field of ["trace", "tenant", "actor", "budgets", "extensions"]) {
-    assert.ok(metadata[field], `missing ${field}`);
-  }
-  assert.ok(Object.hasOwn(metadata.extensions, "example_policy"));
 
   const failedTool = await readContext("post-tool-call-error.json");
   assert.equal(failedTool.tool_result.is_error, true);
@@ -283,21 +285,22 @@ test("the draft streaming declaration lists both model points and binds at every
   for (const binding of streaming.bindings) assert.equal(binding.at, undefined, binding.id);
 });
 
-test("draft interception records each hold their own position in a session", async () => {
-  // `sequence` is strictly increasing within a session (spec §4.1), so
-  // two records cannot share a (session_id, sequence) pair.
+test("draft interception records carry no session or position", async () => {
+  // Payload-free records name no session (§10.3); the host's sink adds that.
   const directory = path.join(schemaRoot, "examples/InterceptionRecord");
-  const seen = new Map();
+  let checked = 0;
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
     const record = JSON.parse(await readFile(path.join(directory, entry.name), "utf8"));
-    const key = `${record.session_id}#${record.sequence}`;
-    assert.equal(seen.get(key), undefined, `${entry.name} repeats ${key} of ${seen.get(key)}`);
-    seen.set(key, entry.name);
+    for (const removed of ["session_id", "sequence"]) {
+      assert.ok(!Object.hasOwn(record, removed), `${entry.name} has ${removed}`);
+    }
+    checked += 1;
   }
+  assert.ok(checked > 0);
 });
 
-test("draft declarations use spec alone and reject legacy version fields", async (t) => {
+test("draft declarations need spec alone and accept unknown members and values", async (t) => {
   const root = await fixture(t);
   const filename = "examples/HostDeclaration/spec-only.json";
   const baseline = { spec: "agent-hooks/draft", bindings: [] };
@@ -306,12 +309,18 @@ test("draft declarations use spec alone and reject legacy version fields", async
   for (const change of [
     { spec: undefined },
     { spec: "agent-hooks/0.1" },
-    { declaration: "agent-hooks-declaration/1.1" },
-    { surface: { declaration_versions: ["agent-hooks-declaration/1.1"] } },
-    { configuration: { failure: { on_error: "invalid" } } },
   ]) {
     await write(root, filename, { ...baseline, ...change });
     await assert.rejects(validateExamples(root), /spec-only.json.*HostDeclaration.json/);
+  }
+  // §4.5: a member or value from another version does not refuse the document.
+  for (const change of [
+    { declaration: "agent-hooks-declaration/1.1" },
+    { surface: { declaration_versions: ["agent-hooks-declaration/1.1"] } },
+    { configuration: { failure: { on_error: "unknown" } } },
+  ]) {
+    await write(root, filename, { ...baseline, ...change });
+    assert.ok(await validateExamples(root) > 0);
   }
   for (const on_error of ["deny", "continue"]) {
     await write(root, filename, {
@@ -325,12 +334,14 @@ test("draft declarations use spec alone and reject legacy version fields", async
   assert.equal(schema.$defs.FailureConfig.properties.on_error.default, "deny");
 });
 
-test("draft interception records reject the removed declaration field", async (t) => {
+test("draft interception records accept unknown members but not a missing one", async (t) => {
   const root = await fixture(t);
   const filename = "examples/InterceptionRecord/allow.json";
   const record = JSON.parse(await readFile(path.join(root, filename), "utf8"));
   assert.equal(record.declaration, undefined);
   await write(root, filename, { ...record, declaration: "agent-hooks-declaration/1.1" });
+  assert.ok(await validateExamples(root) > 0);
+  await write(root, filename, { ...record, composition: undefined });
   await assert.rejects(validateExamples(root), /allow.json.*InterceptionRecord.json/);
 });
 
@@ -419,7 +430,7 @@ test("contexts are also checked against the hook-specific schema", async (t) => 
   const root = await fixture(t);
   const filename = "generated/PreToolCallRequest.json";
   const schema = JSON.parse(await readFile(path.join(root, filename), "utf8"));
-  schema.properties.sequence.const = 99;
+  schema.properties.timestamp.const = "another time";
   await write(root, filename, schema);
   await assert.rejects(validateExamples(root), /PreToolCallRequest.json/);
 });
@@ -480,7 +491,7 @@ test("empty example trees fail", async (t) => {
   await assert.rejects(validateExamples(root), /no JSON examples/);
 });
 
-test("native request schemas close required object payloads without closing context metadata or response replacements", async () => {
+test("request schemas accept unknown members in every payload but not a wrong or missing one", async () => {
   const ajv = new Ajv2020({ strict: false });
   addFormats(ajv);
   for (const filename of await readdir(path.join(schemaRoot, "generated"))) {
@@ -511,7 +522,12 @@ test("native request schemas close required object payloads without closing cont
     for (const member of members) {
       const mutant = { ...context, [member]: { ...context[member], extra: true } };
       assert.equal(validate("AgentContext", mutant), true, `${request}.${member} context`);
-      assert.equal(validate(request, mutant), false, `${request}.${member} candidate`);
+      assert.equal(validate(request, mutant), true, `${request}.${member}`);
+      for (const bad of ["not an object", undefined]) {
+        const { [member]: _, ...rest } = context;
+        const broken = bad === undefined ? rest : { ...rest, [member]: bad };
+        assert.equal(validate(request, broken), false, `${request}.${member} ${bad}`);
+      }
     }
   }
   const context = JSON.parse(await readFile(path.join(schemaRoot, "examples/AgentContext/post-model-call.json"), "utf8"));

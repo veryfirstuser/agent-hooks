@@ -656,53 +656,7 @@ export class HostDeclaration {
    * require a regular file of at most {@link MAX_DOCUMENT_BYTES},
    * strict UTF-8 without a byte-order mark, read once. */
   static async fromPath(path: string): Promise<HostDeclaration> {
-    const unreadable = (detail: string) =>
-      DeclarationError.single(DeclarationErrorClass.Unreadable, "", detail);
-    let size: number;
-    try {
-      const st = await stat(path);
-      if (!st.isFile()) throw unreadable("not a regular file");
-      size = st.size;
-    } catch (e) {
-      if (e instanceof DeclarationError) throw e;
-      throw unreadable(`cannot stat: ${ioClass(e)}`);
-    }
-    if (size > MAX_DOCUMENT_BYTES) {
-      throw unreadable(`document is ${size} bytes; the bound is ${MAX_DOCUMENT_BYTES}`);
-    }
-    // Read through a bounded loop: a file that grows between the stat
-    // and the read is still loaded only up to the bound plus one byte,
-    // then refused.
-    const buf = Buffer.alloc(MAX_DOCUMENT_BYTES + 1);
-    let total = 0;
-    try {
-      const fh = await open(path, "r");
-      try {
-        while (total < buf.length) {
-          const { bytesRead } = await fh.read(buf, total, buf.length - total, total);
-          if (bytesRead === 0) break;
-          total += bytesRead;
-        }
-      } finally {
-        await fh.close();
-      }
-    } catch (e) {
-      throw unreadable(`cannot read: ${ioClass(e)}`);
-    }
-    if (total > MAX_DOCUMENT_BYTES) {
-      throw unreadable(`document is ${total} bytes; the bound is ${MAX_DOCUMENT_BYTES}`);
-    }
-    const bytes = buf.subarray(0, total);
-    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-      throw unreadable("document starts with a byte-order mark");
-    }
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      throw unreadable("document is not valid UTF-8");
-    }
-    return HostDeclaration.fromJson(text);
+    return HostDeclaration.fromJson(await readDeclarationFile(path));
   }
 
   /** Steps 2 to 7 over JSON text, in the core. */
@@ -769,6 +723,57 @@ export class HostDeclaration {
   toJson(): string {
     return this.text;
   }
+}
+
+/** @internal Step 1 of §7.7.6: the text of the document at `path`. */
+export async function readDeclarationFile(path: string): Promise<string> {
+  const unreadable = (detail: string) =>
+    DeclarationError.single(DeclarationErrorClass.Unreadable, "", detail);
+  let size: number;
+  try {
+    const st = await stat(path);
+    if (!st.isFile()) throw unreadable("not a regular file");
+    size = st.size;
+  } catch (e) {
+    if (e instanceof DeclarationError) throw e;
+    throw unreadable(`cannot stat: ${ioClass(e)}`);
+  }
+  if (size > MAX_DOCUMENT_BYTES) {
+    throw unreadable(`document is ${size} bytes; the bound is ${MAX_DOCUMENT_BYTES}`);
+  }
+  // Read through a bounded loop: a file that grows between the stat
+  // and the read is still loaded only up to the bound plus one byte,
+  // then refused.
+  const buf = Buffer.alloc(MAX_DOCUMENT_BYTES + 1);
+  let total = 0;
+  try {
+    const fh = await open(path, "r");
+    try {
+      while (total < buf.length) {
+        const { bytesRead } = await fh.read(buf, total, buf.length - total, total);
+        if (bytesRead === 0) break;
+        total += bytesRead;
+      }
+    } finally {
+      await fh.close();
+    }
+  } catch (e) {
+    throw unreadable(`cannot read: ${ioClass(e)}`);
+  }
+  if (total > MAX_DOCUMENT_BYTES) {
+    throw unreadable(`document is ${total} bytes; the bound is ${MAX_DOCUMENT_BYTES}`);
+  }
+  const bytes = buf.subarray(0, total);
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    throw unreadable("document starts with a byte-order mark");
+  }
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw unreadable("document is not valid UTF-8");
+  }
+  return text;
 }
 
 function ioClass(e: unknown): string {

@@ -7,7 +7,8 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js",
-    "./ctk": "./dist/ctk/index.js"
+    "./ctk": "./dist/ctk/index.js",
+    "./hooks": "./dist/hooks.js"
   },
   "files": [
     "dist",

@@ -32,6 +32,7 @@ export {
 } from "./runner";
 export type { AssessedSurface, ConformanceReport, PartReport } from "./runner";
 export { ReferenceHarness, REFERENCE_DECLARATION } from "./reference";
+export { runHookVector } from "./hooks";
 
 /** Host-declared capability subset (§3.2, §13.1): the closed list of
  * versioned conformance vector schema with `host_declaration` (§7.7.9).
