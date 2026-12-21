@@ -12,7 +12,7 @@ import time
 from typing import Any
 
 import pytest
-from agent_hooks import DeclarationError, HostDeclaration
+from agent_hooks import DeclarationError, HostDeclaration, _core
 from agent_hooks.ctk import load_vectors
 from agent_hooks.ctk.hooks import run_hook_vector
 from agent_hooks.hooks import HOOK_SPEC_VERSIONS, HookBlocked, HookEmitter, HookRegistry
@@ -170,6 +170,23 @@ def test_a_request_json_cannot_carry_denies_with_a_record(content: Any) -> None:
     assert not result.proceeds
     assert result.verdict["reason"] == "host_error:context_invalid"
     assert records == [result.record]
+
+
+def test_nesting_is_limited_by_the_runtime_not_by_the_declaration_limit() -> None:
+    def nested(levels: int) -> Any:
+        value: Any = "x"
+        for _ in range(levels):
+            value = [value]
+        return value
+
+    limit = _core.HOSTED_MAX_JSON_DEPTH
+    emitter, records = _emitter(lambda r: ALLOW)
+    # The request, its input and metadata are three levels.
+    for levels, proceeds in ((40, True), (limit - 3, True), (limit - 2, False), (100_000, False)):
+        request = _request()
+        request["input"]["metadata"] = {"deep": nested(levels)}
+        assert asyncio.run(emitter.emit_unchecked(request)).proceeds is proceeds, levels
+    assert len(records) == 4
 
 
 def test_cancelling_the_caller_records_a_deny_and_continues_the_cancellation() -> None:

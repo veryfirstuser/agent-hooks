@@ -38,7 +38,6 @@ from agent_hooks.declaration import (
     DeclarationErrorClass,
     Finding,
     HostDeclaration,
-    _check_value_shape,
 )
 
 __all__ = [
@@ -167,9 +166,26 @@ def _add(registered: dict[str, Any], name: str, function: Any) -> None:
     registered[name] = _callable(function)
 
 
+def _check_shape(value: Any, depth: int = 1) -> None:
+    """Raises for what ``json.dumps`` would change or recurse into without a bound: keys
+    that are not strings, and nesting the runtime refuses."""
+    if isinstance(value, dict):
+        if not all(isinstance(key, str) for key in value):
+            raise ValueError("an object key is not a string")
+        children: Iterable[Any] = value.values()
+    elif isinstance(value, (list, tuple)):
+        children = value
+    else:
+        return
+    if depth > _core.HOSTED_MAX_JSON_DEPTH:
+        raise ValueError(f"nested more than {_core.HOSTED_MAX_JSON_DEPTH} levels")
+    for child in children:
+        _check_shape(child, depth + 1)
+
+
 def _to_json(value: Any) -> str:
     """JSON text for ``value``. Raises if JSON cannot carry it exactly."""
-    _check_value_shape(value)
+    _check_shape(value)
     return dumps(value)
 
 

@@ -39,6 +39,7 @@ def ctk_assert(vector_json: str, recorded_json: str, run_record_json: str, /) ->
 
 # Hook runtime for 0.8 and the draft (agent_hooks.hooks)
 HOSTED_SPECS: list[str]
+HOSTED_MAX_JSON_DEPTH: int
 
 class HostedEmitter:
     def __new__(cls, spec: str, document_json: str, host_json: str) -> HostedEmitter: ...

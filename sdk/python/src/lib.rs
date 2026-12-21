@@ -294,6 +294,7 @@ impl HostedVectorRun {
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("AgentHooksCoreError", m.py().get_type::<AgentHooksCoreError>())?;
     m.add("HOSTED_SPECS", hosted::SUPPORTED_SPECS.to_vec())?;
+    m.add("HOSTED_MAX_JSON_DEPTH", hosted::MAX_JSON_DEPTH)?;
     m.add_class::<HostedEmitter>()?;
     m.add_class::<HostedEmission>()?;
     m.add_class::<HostedVectorRun>()?;

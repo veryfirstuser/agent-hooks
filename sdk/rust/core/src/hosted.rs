@@ -14,6 +14,10 @@ use crate::{draft, v08};
 /// The wire strings [`Emitter::load`] accepts, released versions first.
 pub const SUPPORTED_SPECS: &[&str] = &[v08::SPEC_VERSION, draft::SPEC_VERSION];
 
+/// Deepest nesting a request or an answer may have. A binding checks it before it walks or
+/// serializes a value of its language.
+pub const MAX_JSON_DEPTH: usize = v08::MAX_JSON_DEPTH;
+
 /// The error code for a misuse of this interface by a binding, as opposed to a
 /// `declaration_error:*` that the host's author caused.
 const MARSHAL_ERROR: &str = "marshal_error";
