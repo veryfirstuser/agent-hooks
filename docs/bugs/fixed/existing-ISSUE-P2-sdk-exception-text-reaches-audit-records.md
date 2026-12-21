@@ -3,7 +3,7 @@
 **Date:** 2026-12-21
 **Analyzed at:** commit `7d2dd48`
 
-## Status: Open
+## Status: Fixed
 ## Priority: P2 (proposed, not triaged)
 ## Component: Python, TypeScript and Go SDKs
 ## Category: information leak, spec violation
@@ -52,6 +52,22 @@ exception, report the type name or a fixed sentence. In Go, `%T` on the outer er
 
 ## Done when
 
-- [ ] Each case in the table records no text from the exception, with a test per SDK.
-- [ ] The paths found by reading are fixed or shown to be safe.
-- [ ] Messages from the core are unchanged.
+- [x] Each case in the table records no text from the exception, with a test per SDK.
+- [x] The paths found by reading are fixed or shown to be safe.
+- [x] Messages from the core are unchanged.
+
+## Resolution
+
+Fixed on 2026-12-21.
+
+- Each SDK has one helper that decides what a verdict may say about a caught error:
+  `_failure_detail` (Python), `codeAndDetail` with `errorTypeName` (TypeScript) and
+  `failureDetail` (Go). Core messages are kept; any other error reports only its type name.
+- Every path listed above goes through it.
+- **Also found and fixed:** a custom identity provider's message leaked in Go, and in Python
+  when it raised a `ValueError`. In TypeScript, a getter that throws in a returned verdict
+  escaped the emitter; it now denies.
+- **Proof:** new tests in `test_emitter_seams.py`, `emitter.test.mjs` and `emitter_test.go`.
+  They fail with the source change reverted.
+- Read and safe: the Rust default API records fixed sentences, and C# records type names or the
+  detail of its own `HookException`, documented as payload-free.

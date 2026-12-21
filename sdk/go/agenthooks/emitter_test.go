@@ -910,3 +910,73 @@ func TestRecordHostFailureDetailTruncatedByProjection(t *testing.T) {
 		t.Fatalf("message too long: %d bytes", len(r.Verdict.Message))
 	}
 }
+
+// leakyValue is user data whose encoding fails with the payload in the
+// error text.
+type leakyValue struct{}
+
+func (leakyValue) MarshalJSON() ([]byte, error) {
+	return nil, errors.New("cannot encode SECRET-INPUT")
+}
+
+// TestUserErrorTextNeverReachesTheRecord covers §6.3: an error's type
+// name is acceptable in a record, its message is not.
+func TestUserErrorTextNeverReachesTheRecord(t *testing.T) {
+	escalate := scripted{Escalate("check", "")}
+	failingAt := func(n int) *IdentityProvider {
+		calls := 0
+		return &IdentityProvider{Name: "keyed", Compute: func(AgentContext) (string, error) {
+			if calls++; calls == n {
+				return "", errors.New("no key for SECRET-INPUT")
+			}
+			return "id", nil
+		}}
+	}
+	cases := []struct {
+		name        string
+		interceptor Interceptor
+		resolver    ApprovalResolver
+		provider    *IdentityProvider
+		reason      HostError
+		message     string
+	}{
+		{"interceptor transform value", scripted{transformVerdict("$target", leakyValue{})}, nil, nil,
+			ErrInterceptorFailed, "*json.MarshalerError"},
+		{"resolver transform value", escalate, approver{Approve, transformVerdict("$target", leakyValue{})}, nil,
+			ErrVerdictInvalid, "*json.MarshalerError"},
+		{"input identity", escalate, nil, failingAt(1), ErrContextInvalid, "*errors.errorString"},
+		{"approval identity", escalate, approver{Approve, AllowVerdict}, failingAt(2), ErrContextInvalid, "*errors.errorString"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := NewInterceptionEmitter(SpecVersionDraft, Enforce, c.resolver)
+			if c.provider != nil {
+				e.SetIdentityProvider(c.provider)
+			}
+			e.Register(c.interceptor)
+			rec := emit(t, e, testCtx())
+			if rec.Verdict.Decision != Deny || rec.Verdict.Reason != string(c.reason) {
+				t.Errorf("verdict = %+v, want deny %s", rec.Verdict, c.reason)
+			}
+			if rec.Verdict.Message != c.message {
+				t.Errorf("message = %q, want the error type %q", rec.Verdict.Message, c.message)
+			}
+			b, err := json.Marshal(rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), "SECRET") {
+				t.Errorf("error text leaked: %s", b)
+			}
+		})
+	}
+}
+
+func TestCoreMessageIsKept(t *testing.T) {
+	e := NewInterceptionEmitter(SpecVersionDraft, Enforce, nil)
+	e.Register(scripted{Verdict{Decision: "maybe"}})
+	rec := emit(t, e, testCtx())
+	if rec.Verdict.Reason != string(ErrVerdictInvalid) || !strings.Contains(rec.Verdict.Message, "decision") {
+		t.Errorf("verdict = %+v, want the core's message", rec.Verdict)
+	}
+}

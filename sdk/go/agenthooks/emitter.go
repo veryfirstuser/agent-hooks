@@ -924,7 +924,7 @@ func (e *InterceptionEmitter) call(ctx context.Context, b *bound, actx AgentCont
 	cp, err := DeepCopyContext(actx)
 	if err != nil {
 		// A context failure, not an interceptor failure: never continues.
-		return Verdict{}, &callFailure{reason: ErrContextInvalid, detail: err.Error()}
+		return Verdict{}, &callFailure{reason: ErrContextInvalid, detail: failureDetail(err)}
 	}
 	var v Verdict
 	if b.managed != nil {
@@ -1015,12 +1015,12 @@ func (e *InterceptionEmitter) gate(v Verdict) (Verdict, *callFailure) {
 			f := covered(HostError(ce.Code), ce.Detail)
 			return Verdict{}, &f
 		}
-		f := covered(ErrVerdictInvalid, err.Error())
+		f := covered(ErrVerdictInvalid, failureDetail(err))
 		return Verdict{}, &f
 	}
 	var nv Verdict
 	if err := json.Unmarshal([]byte(normalized), &nv); err != nil {
-		f := covered(ErrVerdictInvalid, err.Error())
+		f := covered(ErrVerdictInvalid, failureDetail(err))
 		return Verdict{}, &f
 	}
 	return nv, nil
@@ -1274,11 +1274,11 @@ func (e *InterceptionEmitter) dispatchParallel(ctx context.Context, actx AgentCo
 func (e *InterceptionEmitter) aggregateAndConsult(ctx context.Context, actx AgentContext, all []Verdict, active []*bound, substituted []string) dispatchOutcome {
 	cfgJSON, err := json.Marshal(e.composition)
 	if err != nil {
-		return dispatchOutcome{combined: HostErrorVerdict(ErrContextInvalid, err.Error()), verdicts: named(summaries(all), active, substituted)}
+		return dispatchOutcome{combined: HostErrorVerdict(ErrContextInvalid, failureDetail(err)), verdicts: named(summaries(all), active, substituted)}
 	}
 	allJSON, err := json.Marshal(all)
 	if err != nil {
-		return dispatchOutcome{combined: HostErrorVerdict(ErrVerdictInvalid, err.Error()), verdicts: named(summaries(all), active, substituted)}
+		return dispatchOutcome{combined: HostErrorVerdict(ErrVerdictInvalid, failureDetail(err)), verdicts: named(summaries(all), active, substituted)}
 	}
 	out, err := nativeComposeAggregate(e.spec, string(cfgJSON), string(allJSON))
 	if err != nil {
@@ -1292,7 +1292,7 @@ func (e *InterceptionEmitter) aggregateAndConsult(ctx context.Context, actx Agen
 		Verdicts       []VerdictSummary `json:"verdicts"`
 	}
 	if err := json.Unmarshal([]byte(out), &agg); err != nil {
-		return dispatchOutcome{combined: HostErrorVerdict(ErrVerdictInvalid, err.Error()), verdicts: named(summaries(all), active, substituted)}
+		return dispatchOutcome{combined: HostErrorVerdict(ErrVerdictInvalid, failureDetail(err)), verdicts: named(summaries(all), active, substituted)}
 	}
 	combined, decidedBy := agg.Combined, agg.DecidedBy
 	var resolvedBy *string
@@ -1349,11 +1349,11 @@ func (e *InterceptionEmitter) foldTransform(actx AgentContext, v Verdict) Verdic
 	}
 	valueJSON, err := json.Marshal(v.Transform.Value)
 	if err != nil {
-		return HostErrorVerdict(ErrTransformInvalid, err.Error())
+		return HostErrorVerdict(ErrTransformInvalid, failureDetail(err))
 	}
 	ctxJSON, err := json.Marshal(map[string]any(actx))
 	if err != nil {
-		return HostErrorVerdict(ErrContextInvalid, err.Error())
+		return HostErrorVerdict(ErrContextInvalid, failureDetail(err))
 	}
 	if e.mode == Enforce {
 		out, err := nativeApplyTransformCtx(string(ctxJSON), v.Transform.Path, string(valueJSON))
@@ -1362,7 +1362,7 @@ func (e *InterceptionEmitter) foldTransform(actx AgentContext, v Verdict) Verdic
 		}
 		var newCtx map[string]any
 		if err := json.Unmarshal([]byte(out), &newCtx); err != nil {
-			return HostErrorVerdict(ErrTransformInvalid, err.Error())
+			return HostErrorVerdict(ErrTransformInvalid, failureDetail(err))
 		}
 		for k := range actx {
 			delete(actx, k)
@@ -1453,7 +1453,7 @@ func (e *InterceptionEmitter) consult(ctx context.Context, actx AgentContext, ve
 	// carry a permit, reject MUST carry a deny).
 	vb, err := json.Marshal(*res.Verdict)
 	if err != nil {
-		return HostErrorVerdict(ErrVerdictInvalid, err.Error()), true, false
+		return HostErrorVerdict(ErrVerdictInvalid, failureDetail(err)), true, false
 	}
 	normalized, err := nativeValidateVerdict(e.spec, string(vb))
 	if err != nil {
@@ -1461,7 +1461,7 @@ func (e *InterceptionEmitter) consult(ctx context.Context, actx AgentContext, ve
 	}
 	var rv Verdict
 	if err := json.Unmarshal([]byte(normalized), &rv); err != nil {
-		return HostErrorVerdict(ErrVerdictInvalid, err.Error()), true, false
+		return HostErrorVerdict(ErrVerdictInvalid, failureDetail(err)), true, false
 	}
 	switch res.Outcome {
 	case Approve:
@@ -1578,6 +1578,18 @@ func withUnions(combined Verdict, pool []Verdict) Verdict {
 	return combined
 }
 
+// failureDetail is what a verdict or record may say about err (§6.3).
+// Core details are written by this project and are kept. Any other error
+// may come from user code (a MarshalJSON, an identity provider) and quote
+// the payload, so only its type is used. Never put err.Error() in a verdict.
+func failureDetail(err error) string {
+	var ce *CoreError
+	if errors.As(err, &ce) {
+		return ce.Detail
+	}
+	return fmt.Sprintf("%T", err)
+}
+
 // coreErrVerdict maps a CoreError to a host_error deny verdict, falling
 // back to the given code for non-core errors.
 func coreErrVerdict(err error, fallback HostError) Verdict {
@@ -1585,5 +1597,5 @@ func coreErrVerdict(err error, fallback HostError) Verdict {
 	if errors.As(err, &ce) {
 		return HostErrorVerdict(HostError(ce.Code), ce.Detail)
 	}
-	return HostErrorVerdict(fallback, err.Error())
+	return HostErrorVerdict(fallback, failureDetail(err))
 }

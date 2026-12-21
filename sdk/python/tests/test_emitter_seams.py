@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
+import pytest
 from agent_hooks import (
     SPEC_VERSION_DRAFT,
     ApprovalOutcome,
@@ -17,6 +19,7 @@ from agent_hooks import (
     ApprovalResolution,
     Decision,
     EmitOutcome,
+    IdentityProvider,
     InterceptionEmitter,
     Transform,
     Verdict,
@@ -138,3 +141,124 @@ def test_emit_returns_effective_target() -> None:
     assert isinstance(outcome, EmitOutcome)
     assert outcome.target["secret"] == "clean"
     assert outcome.record.proceeds
+
+
+class _Unencodable(dict):  # type: ignore[type-arg]
+    """User data whose encoding raises an error that quotes the payload."""
+
+    def __init__(self, error: type[Exception]) -> None:
+        super().__init__(k=1)
+        self.error = error
+
+    def items(self) -> Any:
+        raise self.error("cannot encode SECRET-INPUT")
+
+
+def _deny_text(em: InterceptionEmitter) -> tuple[str, str]:
+    """The reason and the whole serialized record of one denied emission."""
+    record = asyncio.run(em.emit_unchecked(_ctx()))
+    assert not record.proceeds
+    text = dumps(record.to_wire())
+    assert "SECRET" not in text
+    return str(record.verdict.reason), text
+
+
+@pytest.mark.parametrize("error", [ValueError, RuntimeError])
+def test_unencodable_evidence_records_only_the_error_type(error: type[Exception]) -> None:
+    # §6.3: an exception type name is acceptable, its message is not.
+    em = InterceptionEmitter(spec=SPEC_VERSION_DRAFT)
+    raw = {"decision": "allow", "evidence": _Unencodable(error)}
+    em.register(Scripted(raw))  # type: ignore[arg-type]
+    reason, text = _deny_text(em)
+    assert reason == "host_error:verdict_invalid"
+    assert error.__name__ in text
+
+
+@pytest.mark.parametrize("error", [ValueError, RuntimeError])
+def test_unencodable_transform_value_records_only_the_error_type(error: type[Exception]) -> None:
+    em = InterceptionEmitter(spec=SPEC_VERSION_DRAFT)
+    transform = Transform(path="$target", value=_Unencodable(error))
+    em.register(Scripted(Verdict(decision=Decision.TRANSFORM, transform=transform)))
+    reason, text = _deny_text(em)
+    assert reason == "host_error:verdict_invalid"
+    assert error.__name__ in text
+
+
+@pytest.mark.parametrize("error", [ValueError, RuntimeError])
+def test_unencodable_resolver_verdict_records_only_the_error_type(error: type[Exception]) -> None:
+    class Approver:
+        def resolve(self, request: ApprovalRequest) -> ApprovalResolution:
+            return ApprovalResolution(
+                outcome=ApprovalOutcome.APPROVE,
+                context_identity=request.context_identity,
+                verdict=Verdict(
+                    decision=Decision.TRANSFORM,
+                    transform=Transform(path="$target", value=_Unencodable(error)),
+                ),
+            )
+
+    em = InterceptionEmitter(spec=SPEC_VERSION_DRAFT, resolver=Approver())
+    em.register(Scripted(Verdict.escalate(reason="check")))
+    reason, text = _deny_text(em)
+    assert reason == "host_error:verdict_invalid"
+    assert error.__name__ in text
+
+
+@pytest.mark.parametrize("error", [ValueError, RuntimeError])
+@pytest.mark.parametrize("failing_call", [1, 2])
+def test_raising_identity_provider_records_only_the_error_type(
+    error: type[Exception], failing_call: int
+) -> None:
+    # Call 1 is the input identity; call 2 is the approval request's.
+    calls = 0
+
+    def provider(_ctx: AgentContext) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == failing_call:
+            raise error("no key for SECRET-INPUT")
+        return "id"
+
+    em = InterceptionEmitter(
+        spec=SPEC_VERSION_DRAFT,
+        resolver=CapturingApprover(),
+        identity_provider=IdentityProvider("keyed", provider),
+    )
+    em.register(Scripted(Verdict.escalate(reason="check")))
+    reason, text = _deny_text(em)
+    assert calls >= failing_call
+    assert reason == "host_error:context_invalid"
+    assert error.__name__ in text
+    assert "RFC 8259" not in text  # the provider failed, not the context
+
+
+def test_user_error_cannot_choose_the_reserved_reason() -> None:
+    class Coded(Exception):
+        code = "host_error:interceptor_timeout"
+
+    def provider(_ctx: AgentContext) -> str:
+        raise Coded("SECRET")
+
+    em = InterceptionEmitter(
+        spec=SPEC_VERSION_DRAFT, identity_provider=IdentityProvider("keyed", provider)
+    )
+    em.register(Scripted(Verdict(decision=Decision.ALLOW)))
+    assert _deny_text(em)[0] == "host_error:context_invalid"
+
+
+def test_non_json_context_is_still_named_as_such() -> None:
+    ctx = _ctx()
+    ctx["tool_call"]["args"]["n"] = float("nan")
+    em = InterceptionEmitter(spec=SPEC_VERSION_DRAFT)
+    em.register(Scripted(Verdict(decision=Decision.ALLOW)))
+    record = asyncio.run(em.emit_unchecked(ctx))
+    assert record.verdict.reason == "host_error:context_invalid"
+    assert "RFC 8259" in (record.verdict.message or "")
+
+
+def test_core_message_is_kept() -> None:
+    em = InterceptionEmitter(spec=SPEC_VERSION_DRAFT)
+    em.register(Scripted({"decision": "maybe"}))  # type: ignore[arg-type]
+    record = asyncio.run(em.emit_unchecked(_ctx()))
+    assert record.verdict.reason == "host_error:verdict_invalid"
+    assert "decision" in (record.verdict.message or "")

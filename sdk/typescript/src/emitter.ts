@@ -1041,7 +1041,7 @@ export class InterceptionEmitter {
       v = await this.withTimeout(() => interceptor.intercept(structuredClone(ctx)), this.limit(bound));
     } catch (e) {
       if (e instanceof InterceptTimeout) return covered(HostError.InterceptorTimeout);
-      return covered(HostError.InterceptorFailed, (e as Error)?.constructor?.name ?? "Error");
+      return covered(HostError.InterceptorFailed, errorTypeName(e));
     }
     return this.gated(v);
   }
@@ -1059,7 +1059,7 @@ export class InterceptionEmitter {
     try {
       outcome = await interceptor.interceptManaged(structuredClone(ctx), this.limit(bound));
     } catch (e) {
-      return covered(HostError.InterceptorFailed, (e as Error)?.constructor?.name ?? "Error");
+      return covered(HostError.InterceptorFailed, errorTypeName(e));
     }
     if (!isManagedOutcome(outcome)) {
       // A value that is not a typed outcome is a return that fails
@@ -1152,9 +1152,10 @@ export class InterceptionEmitter {
    * non-finite pre-scan runs first — JSON.stringify would silently
    * corrupt NaN/±Infinity to null before the core could reject them. */
   private gate(v: Verdict): Verdict {
-    const hit = findNonFinite(v);
-    if (hit !== null) return hostErrorVerdict(HostError.VerdictInvalid, nonFiniteDetail(hit));
     try {
+      // Inside the try: a throwing getter must deny, not escape (§6.3).
+      const hit = findNonFinite(v);
+      if (hit !== null) return hostErrorVerdict(HostError.VerdictInvalid, nonFiniteDetail(hit));
       return JSON.parse(native.validateVerdict(this.spec, JSON.stringify(v)));
     } catch (e) {
       const [code, detail] = codeAndDetail(e, HostError.VerdictInvalid);
@@ -1455,7 +1456,7 @@ export class InterceptionEmitter {
       // embed the context it was hashing.
       throw new AgentHooksCoreError(
         HostError.ContextInvalid,
-        `identity provider failed: ${(e as Error)?.constructor?.name ?? "Error"} (see spec §10.1)`,
+        `identity provider failed: ${errorTypeName(e)} (see spec §10.1)`,
       );
     }
   }
@@ -1486,7 +1487,7 @@ export class InterceptionEmitter {
       } catch (e) {
         return fail(
           HostError.ApprovalResolverFailed,
-          (e as Error)?.constructor?.name ?? "Error",
+          errorTypeName(e),
         );
       }
     }
@@ -1518,7 +1519,7 @@ export class InterceptionEmitter {
       if (e instanceof InterceptTimeout) {
         return fail(HostError.ApprovalResolverFailed, "timeout");
       }
-      return fail(HostError.ApprovalResolverFailed, (e as Error)?.constructor?.name ?? "Error");
+      return fail(HostError.ApprovalResolverFailed, errorTypeName(e));
     }
 
     // §9 echo rule (byte-for-byte; null echoes as null).
@@ -1565,9 +1566,24 @@ function runsAt(b: Bound, point: InterceptionPoint | null): boolean {
   return b.at.has(point);
 }
 
-/** `(code, detail)` of a native failure; anything else maps to
- * `fallback` with the stringified error as detail. */
+/** `(code, detail)` a verdict or record may carry for a caught error
+ * (§6.3). Core messages are written by this project and are kept.
+ * Anything else may come from user code and quote the payload, so it maps
+ * to `fallback` with only its type name. Never put an error's message or
+ * `String(e)` in a verdict. */
 function codeAndDetail(e: unknown, fallback: HostError = HostError.ContextInvalid): [HostError, string] {
   if (e instanceof AgentHooksCoreError) return [e.code as HostError, e.message];
-  return [fallback, String(e)];
+  return [fallback, errorTypeName(e)];
+}
+
+/** The class name of a thrown value, or `Error` when it has none. Reads
+ * the prototype, so a thrown object's own members are never reported. */
+function errorTypeName(e: unknown): string {
+  if (typeof e !== "object" || e === null) return "Error";
+  try {
+    const name: unknown = Object.getPrototypeOf(e)?.constructor?.name;
+    return typeof name === "string" && name !== "" ? name : "Error";
+  } catch {
+    return "Error";
+  }
 }

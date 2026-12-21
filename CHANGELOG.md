@@ -140,6 +140,10 @@ version is refused as before.
   require matching-PDB BinSkim BA2014 and CFG passes for the exact DLL.
   Other SDK toolchains and non-Windows builds are unchanged.
 
+- Python, TypeScript and Go SDKs: a verdict or record no longer carries the
+  message of an error raised by user code, such as a value that fails to
+  serialize or a custom identity provider. It carries the error's type name
+  (§6.3). Messages from the core are unchanged.
 - .NET SDK: additive public API for the posture: `OnError`,
   `BindOptions.OnError`, `BindingContext.OnError` with the previous
   constructors and `Deconstruct` kept as forwarding overloads,

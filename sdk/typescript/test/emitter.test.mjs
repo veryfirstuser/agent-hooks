@@ -1239,3 +1239,89 @@ test("on_error: continue needs an emitter under the draft", () => {
     assert.equal(r.interceptors_registered, 1);
   });
 });
+
+// --- user error text never reaches a verdict or record (§6.3) ---
+
+class LeakyError extends Error {}
+const leak = () => {
+  throw new LeakyError("cannot encode SECRET-INPUT");
+};
+
+/** The record of one denied emission, checked for the error's text. */
+async function deniedWithoutLeak(em, reason, message = /^LeakyError$/) {
+  const r = await em.emitUnchecked(ctx());
+  const text = JSON.stringify(r);
+  assert.equal(r.verdict.decision, Decision.Deny);
+  assert.equal(r.verdict.reason, reason);
+  assert.ok(!text.includes("SECRET"), text);
+  assert.match(r.verdict.message, message);
+  return r;
+}
+
+const badValues = {
+  "toJSON throws": () => ({ toJSON: leak }),
+  "a getter throws": () => Object.defineProperty({}, "k", { enumerable: true, get: leak }),
+};
+
+for (const [name, bad] of Object.entries(badValues)) {
+  test(`interceptor evidence: ${name}, only the error type is recorded`, async () => {
+    const em = new InterceptionEmitter(SPEC_VERSION_DRAFT);
+    em.register({ intercept: () => ({ decision: "allow", evidence: bad() }) });
+    await deniedWithoutLeak(em, HostError.VerdictInvalid);
+  });
+
+  test(`transform value: ${name}, only the error type is recorded`, async () => {
+    const em = new InterceptionEmitter(SPEC_VERSION_DRAFT);
+    em.register({
+      intercept: () => ({ decision: "transform", transform: { path: "$target", value: bad() } }),
+    });
+    await deniedWithoutLeak(em, HostError.VerdictInvalid);
+  });
+
+  test(`resolver evidence: ${name}, only the error type is recorded`, async () => {
+    const resolver = {
+      resolve: (req) => ({
+        outcome: ApprovalOutcome.Approve,
+        context_identity: req.context_identity,
+        verdict: { decision: "allow", evidence: bad() },
+      }),
+    };
+    const em = new InterceptionEmitter(SPEC_VERSION_DRAFT, EnforcementMode.Enforce, resolver);
+    em.register({ intercept: () => Verdict.escalate("check") });
+    await deniedWithoutLeak(em, HostError.VerdictInvalid);
+  });
+}
+
+test("identity provider throwing at either call records only the error type", async () => {
+  for (const failing of [1, 2]) {
+    let calls = 0;
+    const resolver = { resolve: () => assert.fail("resolver must not be reached") };
+    const em = new InterceptionEmitter(SPEC_VERSION_DRAFT, EnforcementMode.Enforce, resolver);
+    em.setIdentityProvider({ name: "keyed", fn: () => (++calls === failing ? leak() : "id") });
+    em.register({ intercept: () => Verdict.escalate("check") });
+    await deniedWithoutLeak(em, HostError.ContextInvalid, /identity provider failed: LeakyError/);
+    assert.ok(calls >= failing);
+  }
+});
+
+test("a thrown object's own members are never reported as its type", async () => {
+  for (const thrown of [{ constructor: { name: "SECRET" } }, "SECRET", null, Object.create(null)]) {
+    const em = new InterceptionEmitter(SPEC_VERSION_DRAFT);
+    em.register({
+      intercept() {
+        throw thrown;
+      },
+    });
+    const r = await em.emitUnchecked(ctx());
+    assert.equal(r.verdict.reason, HostError.InterceptorFailed);
+    assert.ok(!JSON.stringify(r).includes("SECRET"));
+  }
+});
+
+test("a core message is kept", async () => {
+  const em = new InterceptionEmitter(SPEC_VERSION_DRAFT);
+  em.register({ intercept: () => ({ decision: "maybe" }) });
+  const r = await em.emitUnchecked(ctx());
+  assert.equal(r.verdict.reason, HostError.VerdictInvalid);
+  assert.match(r.verdict.message, /decision/);
+});

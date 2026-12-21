@@ -137,10 +137,32 @@ class IdentityProvider:
 
 
 def _host_error_of(e: Exception, default: HostError) -> HostError:
+    # Only the core's codes count: user code must not choose the reason.
+    if not isinstance(e, _core.AgentHooksCoreError):
+        return default
     try:
         return HostError(getattr(e, "code", ""))
     except ValueError:
         return default
+
+
+class _NotJson(Exception):
+    """The context could not be serialized (§4.4). ``cause`` is a type
+    name, never a message."""
+
+    def __init__(self, cause: str) -> None:
+        super().__init__(cause)
+        self.cause = cause
+
+
+def _failure_detail(e: Exception) -> str:
+    """What a verdict or record may say about a caught exception (§6.3).
+
+    Core messages are written by this project and are kept. Any other
+    exception may come from user code and quote the payload, so only its
+    type name is used. Every ``except`` that builds a verdict goes
+    through here; never put ``str(e)`` in one."""
+    return str(e) if isinstance(e, _core.AgentHooksCoreError) else type(e).__name__
 
 
 def _is_host_synthesized(v: Verdict) -> bool:
@@ -867,7 +889,11 @@ class InterceptionEmitter:
             # (NaN/Infinity) fails closed before any interceptor runs.
             # §4/§6.3: an invalid envelope is denied before any
             # interceptor or identity provider sees it.
-            _core.validate_envelope(dumps(ctx))
+            try:
+                wire = dumps(ctx)
+            except ValueError as e:
+                raise _NotJson(type(e).__name__) from None
+            _core.validate_envelope(wire)
             if ctx.get("spec") != self._spec:
                 # §4: one specification version per emission. The context
                 # names a supported version, but not the one this emitter
@@ -881,17 +907,17 @@ class InterceptionEmitter:
                 )
             else:
                 input_identity = self._compute_identity(ctx)
-        except _core.AgentHooksCoreError as e:
-            # §10.2: the default provider rejected the value domain.
+        except _NotJson as e:
             outcome = _Outcome(
-                Verdict.host_error(_host_error_of(e, HostError.CONTEXT_INVALID), str(e))
+                Verdict.host_error(
+                    HostError.CONTEXT_INVALID,
+                    f"context is not RFC 8259 JSON ({e.cause}; see spec §4.4)",
+                )
             )
-        except ValueError as e:
+        except Exception as e:  # noqa: BLE001 — value domain rejected (§10.2) or provider raised
             outcome = _Outcome(
-                Verdict.host_error(HostError.CONTEXT_INVALID, f"context is not RFC 8259 JSON: {e}")
+                Verdict.host_error(_host_error_of(e, HostError.CONTEXT_INVALID), _failure_detail(e))
             )
-        except Exception as e:  # noqa: BLE001 — custom provider raised; fail closed
-            outcome = _Outcome(Verdict.host_error(HostError.CONTEXT_INVALID, type(e).__name__))
         if outcome is None:
             try:
                 outcome = await self._dispatch(ctx)
@@ -1103,10 +1129,8 @@ class InterceptionEmitter:
             return _Settled(
                 Verdict.from_wire(json.loads(_core.validate_verdict(self._spec, dumps(wire))))
             )
-        except _core.AgentHooksCoreError as e:
-            failure = _CallFailure(_host_error_of(e, HostError.VERDICT_INVALID), str(e))
-        except Exception as e:  # noqa: BLE001 (non-JSON return etc.)
-            failure = _CallFailure(HostError.VERDICT_INVALID, str(e))
+        except Exception as e:  # noqa: BLE001 (gate refusal, non-JSON return etc.)
+            failure = _CallFailure(_host_error_of(e, HostError.VERDICT_INVALID), _failure_detail(e))
         return self._settle(ctx, idx, bound, failure)
 
     async def _call_standard(
@@ -1158,7 +1182,7 @@ class InterceptionEmitter:
         try:
             mapped = json.loads(_core.managed_outcome(self._spec, dumps(raw.to_wire())))
         except Exception as e:  # noqa: BLE001 (an outcome the core does not know)
-            return _CallFailure(HostError.VERDICT_INVALID, str(e))
+            return _CallFailure(HostError.VERDICT_INVALID, _failure_detail(e))
         failure = mapped["failure"]
         return _CallFailure(
             HostError(failure["reason"]),
@@ -1426,10 +1450,10 @@ class InterceptionEmitter:
                 ctx.update(new_ctx)
             else:
                 _core.validate_transform_ctx(dumps(ctx), v.transform.path, dumps(v.transform.value))
-        except _core.AgentHooksCoreError as e:
-            return Verdict.host_error(_host_error_of(e, HostError.TRANSFORM_INVALID), str(e))
-        except ValueError as e:
-            return Verdict.host_error(HostError.TRANSFORM_INVALID, str(e))
+        except Exception as e:  # noqa: BLE001 — a transform that cannot apply fails closed (§7.4)
+            return Verdict.host_error(
+                _host_error_of(e, HostError.TRANSFORM_INVALID), _failure_detail(e)
+            )
         return v
 
     async def _consult(self, ctx: AgentContext, verdict: Verdict) -> tuple[Verdict, bool] | None:
@@ -1470,13 +1494,13 @@ class InterceptionEmitter:
         # and after any redaction.
         try:
             identity = self._compute_identity(presented)
-        except _core.AgentHooksCoreError as e:
+        except Exception as e:  # noqa: BLE001 — provider failure fails closed
             return (
-                Verdict.host_error(_host_error_of(e, HostError.CONTEXT_INVALID), str(e)),
+                Verdict.host_error(
+                    _host_error_of(e, HostError.CONTEXT_INVALID), _failure_detail(e)
+                ),
                 False,
             )
-        except Exception as e:  # noqa: BLE001 — provider failure fails closed
-            return Verdict.host_error(HostError.CONTEXT_INVALID, type(e).__name__), False
 
         try:
             ip = InterceptionPoint(ctx.get("interception_point"))
@@ -1519,8 +1543,8 @@ class InterceptionEmitter:
             rv = Verdict.from_wire(
                 json.loads(_core.validate_verdict(self._spec, dumps(res.verdict.to_wire())))
             )
-        except Exception as e:  # noqa: BLE001
-            return Verdict.host_error(HostError.VERDICT_INVALID, str(e)), False
+        except Exception as e:  # noqa: BLE001 — a resolver verdict that fails the gate denies (§9)
+            return Verdict.host_error(HostError.VERDICT_INVALID, _failure_detail(e)), False
         # §9: outcome/decision must agree — approve MUST carry a permit,
         # reject MUST carry a deny.
         if res.outcome is ApprovalOutcome.APPROVE:
