@@ -1,0 +1,106 @@
+{
+  "id": "AH-CTK-191",
+  "title": "deny at pre_skill_load prevents the load; post_skill_load not emitted",
+  "spec_clause": "6, 6.2",
+  "introduced_in": "draft",
+  "part": "skill_loads",
+  "capabilities": [
+    "model_calls",
+    "skill_loads"
+  ],
+  "scenario": {
+    "input": {
+      "content": "fill in the form",
+      "role": "user"
+    },
+    "skills": [
+      {
+        "name": "pdf-forms",
+        "behavior": [
+          {
+            "return": "PDF-FORMS-SKILL-CONTENT"
+          }
+        ]
+      }
+    ],
+    "skill_loads": [
+      {
+        "id": "sl-1",
+        "name": "pdf-forms",
+        "args": {
+          "form": "tax-return"
+        }
+      }
+    ],
+    "model_script": [
+      {
+        "respond": {
+          "content": "done",
+          "tool_calls": [],
+          "finish_reason": "stop"
+        }
+      }
+    ]
+  },
+  "interceptor_script": [
+    {
+      "at": "pre_skill_load",
+      "match": {
+        "skill_load.name": "pdf-forms"
+      },
+      "return": {
+        "verdict": {
+          "decision": "deny",
+          "reason": "ctk:skill_not_approved"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "sequence_strict": true,
+    "interceptions": [
+      {
+        "interception_point": "agent_startup"
+      },
+      {
+        "interception_point": "input"
+      },
+      {
+        "interception_point": "pre_skill_load"
+      },
+      {
+        "interception_point": "pre_model_call",
+        "context_must_not_contain": [
+          "PDF-FORMS-SKILL-CONTENT"
+        ]
+      },
+      {
+        "interception_point": "post_model_call"
+      },
+      {
+        "interception_point": "output"
+      },
+      {
+        "interception_point": "agent_shutdown"
+      }
+    ],
+    "interceptions_absent": [
+      "post_skill_load"
+    ],
+    "skill_loads": [],
+    "skill_not_loaded": [
+      "pdf-forms"
+    ],
+    "records": [
+      {
+        "interception_point": "pre_skill_load",
+        "assert": {
+          "verdict.decision": "deny",
+          "verdict.reason": "ctk:skill_not_approved",
+          "decided_by": 0
+        }
+      }
+    ],
+    "run_outcome": "completed"
+  }
+}

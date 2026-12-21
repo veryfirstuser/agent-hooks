@@ -35,6 +35,9 @@ CAPABILITY_SKIPS: frozenset[str] = frozenset(
     {"AH-CTK-110", "AH-CTK-111", "AH-CTK-112", "AH-CTK-113"}
 )
 EXPECTED_SKIPS: frozenset[str] = CAPABILITY_SKIPS
+# No SDK implements the draft's skill points yet, so the reference harness does
+# not declare skill_loads (§3.2).
+DRAFT_EXPECTED_SKIPS: frozenset[str] = CAPABILITY_SKIPS | {f"AH-CTK-{n}" for n in range(190, 203)}
 
 
 def test_reference_declaration_uses_released_specification() -> None:
@@ -87,12 +90,12 @@ def test_draft_suite_vectors_pass_under_the_draft() -> None:
         result = asyncio.run(run_vector(ReferenceHarness(SPEC_VERSION_DRAFT), vector))
         if result.status == "skip":
             skipped.add(result.id)
-            if result.id not in EXPECTED_SKIPS:
+            if result.id not in DRAFT_EXPECTED_SKIPS:
                 failures.append(f"{result.id}: unexpected skip ({result.detail})")
         elif result.status != "pass":
             failures.append(f"{result.id}: {result.status} {result.detail} {result.failures}")
-    assert skipped == set(EXPECTED_SKIPS), (
-        f"draft capability skip set drifted: expected={sorted(EXPECTED_SKIPS)}, "
+    assert skipped == set(DRAFT_EXPECTED_SKIPS), (
+        f"draft capability skip set drifted: expected={sorted(DRAFT_EXPECTED_SKIPS)}, "
         f"actual={sorted(skipped)}"
     )
     assert not failures, "\n".join(failures)

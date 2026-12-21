@@ -31,6 +31,10 @@ const CAPABILITY_SKIPS: &[&str] = &[
     "AH-CTK-113",
 ];
 
+/// Draft-only skips: no SDK implements the skill points yet, so the
+/// reference harness does not declare skill_loads (§3.2).
+const DRAFT_SKILL_SKIPS: std::ops::RangeInclusive<u32> = 190..=202;
+
 #[test]
 fn reference_declaration_uses_released_specification() {
     let document: serde_json::Value =
@@ -122,6 +126,7 @@ async fn draft_suite_vectors_pass_under_the_draft() {
     let mut expected_skips: Vec<String> = CAPABILITY_SKIPS
         .iter()
         .map(|id| (*id).to_string())
+        .chain(DRAFT_SKILL_SKIPS.map(|n| format!("AH-CTK-{n}")))
         .collect();
     expected_skips.sort_unstable();
     assert_eq!(skipped, expected_skips, "draft capability skip set drifted");

@@ -13,10 +13,10 @@ including the native `@typespec/json-schema` emitter that writes
 `generated/`. One compilation emits all public roots:
 
 - `AgentContext.json` describes the context union.
-- Eight `*Request.json` roots validate candidate requests at their hooks.
+- Ten `*Request.json` roots validate candidate requests at their hooks.
   Every object is open (§4.5): unknown members validate and receivers ignore
   them. Known members keep their types and required members.
-- Eight `*HookResponse.json` roots validate open response envelopes with
+- Ten `*HookResponse.json` roots validate open response envelopes with
   required hook-specific `verdict` and optional namespaced `extensions`.
   Startup and shutdown forbid transforms.
 - `ApprovalRequest.json` and `ApprovalResolution.json` are ordinary public
@@ -133,13 +133,13 @@ keeping `Models.g.cs` focused on models and discriminated unions.
 `json-components.tsx` shares converter declarations, converter attributes and
 dictionary initializers between enum and union emission.
 `operation-handler.tsx` maps the logical operations below to methods on
-`IInterceptor` and `IApprovalResolver`: hooks use `On<Operation>Async` (for example,
+`IInterceptor`, `ISkillInterceptor` and `IApprovalResolver`: hooks use `On<Operation>Async` (for example,
 `OnPreToolCallAsync`), while approval uses `ResolveAsync`. Each accepts its typed request and
 an optional cancellation token and returns a `Task` of the declared response.
 The pairings come from TypeSpec operations; no runtime dispatcher is generated.
 `point-metadata.tsx` derives per-point metadata (`InterceptionPointMetadata`,
 including its static lookups, and `TransformTarget` in `Points.g.cs`) from
-`InterceptionPoint`, `Interceptor`, and each hook's request and response models
+`InterceptionPoint`, the interceptor interfaces, and each hook's request and response models
 by convention—mapping each point to its wire name, request/response schemas and
 contract types, and transform target path, failing generation on missing,
 duplicate, or ambiguous mappings.
@@ -154,10 +154,14 @@ describes the generated API.
 [interceptor contract (§7) and approval seam (§9)](../AGENT-HOOKS-DRAFT.md)
 as transport-neutral TypeSpec interfaces:
 
-- `Interceptor` has one operation per interception point: `agentStartup`,
+- `Interceptor` has one operation for each of its eight points: `agentStartup`,
   `input`, `preModelCall`, `postModelCall`, `preToolCall`, `postToolCall`,
   `output`, and `agentShutdown`. Each takes its hook-specific request and
   returns the matching hook response envelope.
+- `SkillInterceptor` has `preSkillLoad` and `postSkillLoad`. A new group of points
+  goes in its own `<Group>Interceptor` interface. Adding an operation to
+  `Interceptor` would break every C# and Rust type that implements all of it.
+  The emitters fail when a point has no operation in any interceptor interface.
 - `ApprovalResolver.resolve` takes `ApprovalRequest` and returns
   `ApprovalResolution`, including approve, reject, and unresolved outcomes.
 

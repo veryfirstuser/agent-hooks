@@ -6,7 +6,7 @@ import {
 } from "@alloy-js/core";
 import * as cs from "@alloy-js/csharp";
 import {
-  type Enum, type EnumMember, type Model, type Operation, type Program, type Type,
+  type Enum, type EnumMember, type Interface, type Model, type Operation, type Program, type Type,
   isArrayModelType, isTemplateDeclaration,
 } from "@typespec/compiler";
 import * as ef from "@typespec/emitter-framework/csharp";
@@ -142,8 +142,16 @@ function resolveTransformTarget(
 }
 
 /**
+ * `Interceptor` holds the original points; a later group of points goes in its
+ * own `<Group>Interceptor`, so implementers of `Interceptor` do not break.
+ */
+export function isInterceptorInterface(iface: Interface): boolean {
+  return iface.name.endsWith("Interceptor");
+}
+
+/**
  * Derive per-interception-point metadata from enum InterceptionPoint,
- * interface Interceptor, and their request/response models by convention.
+ * the interceptor interfaces, and their request/response models by convention.
  */
 export function resolvePointMetadata(program: Program): InterceptionPointsInfo {
   const namespace = program.getGlobalNamespaceType().namespaces.get("AgentHooks");
@@ -152,19 +160,22 @@ export function resolvePointMetadata(program: Program): InterceptionPointsInfo {
   const pointEnum = namespace.enums.get("InterceptionPoint");
   invariant(pointEnum && pointEnum.members.size > 0, "Missing or empty InterceptionPoint enum in AgentHooks namespace.");
 
-  const interceptor = namespace.interfaces.get("Interceptor");
-  invariant(interceptor, "Missing Interceptor interface in AgentHooks namespace.");
+  invariant(namespace.interfaces.get("Interceptor"), "Missing Interceptor interface in AgentHooks namespace.");
+  const operations = [...namespace.interfaces.values()]
+    .filter(isInterceptorInterface)
+    .flatMap((iface) => [...iface.operations.values()].map((operation) => ({ iface, operation })));
 
   const operationsByPoint = new Map<EnumMember, { operation: Operation; requestModel: Model; responseModel: Model }>();
-  for (const operation of interceptor.operations.values()) {
+  for (const { iface, operation } of operations) {
     if (isTemplateDeclaration(operation)) continue;
+    const label = `${iface.name}.${operation.name}`;
     const parameters = [...operation.parameters.properties.values()];
     invariant(
       parameters.length === 1,
-      `Interceptor.${operation.name} must declare exactly one request parameter, found ${parameters.length}.`,
+      `${label} must declare exactly one request parameter, found ${parameters.length}.`,
     );
 
-    const requestModel = requireSchemaModel(program, parameters[0].type, `Interceptor.${operation.name} request parameter`);
+    const requestModel = requireSchemaModel(program, parameters[0].type, `${label} request parameter`);
     const pointProperty = requestModel.properties.get("interception_point");
     invariant(pointProperty, `Request model ${requestModel.name} is missing an interception_point property.`);
 
@@ -177,10 +188,10 @@ export function resolvePointMetadata(program: Program): InterceptionPointsInfo {
     const existing = operationsByPoint.get(pointType);
     invariant(
       !existing,
-      `Duplicate Interceptor operation for InterceptionPoint.${pointType.name}: ${existing?.operation.name} and ${operation.name}.`,
+      `Duplicate interceptor operation for InterceptionPoint.${pointType.name}: ${existing?.operation.name} and ${operation.name}.`,
     );
 
-    const responseModel = requireSchemaModel(program, operation.returnType, `Interceptor.${operation.name} return type`);
+    const responseModel = requireSchemaModel(program, operation.returnType, `${label} return type`);
     operationsByPoint.set(pointType, { operation, requestModel, responseModel });
   }
 
@@ -196,7 +207,7 @@ export function resolvePointMetadata(program: Program): InterceptionPointsInfo {
     seenWireNames.add(wireName);
 
     const paired = operationsByPoint.get(member);
-    invariant(paired, `Missing Interceptor operation for InterceptionPoint.${member.name}.`);
+    invariant(paired, `Missing interceptor operation for InterceptionPoint.${member.name}.`);
 
     entries.push({
       member,

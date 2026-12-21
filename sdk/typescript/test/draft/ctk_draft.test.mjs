@@ -14,6 +14,9 @@ import { loadVectors, runVector, ReferenceHarness } from "../../dist/ctk/index.j
 const here = dirname(fileURLToPath(import.meta.url));
 const vectors = loadVectors(resolve(here, "../../../../conformance/draft/vectors"));
 const expectedSkips = new Set(["AH-CTK-090", "AH-CTK-091", "AH-CTK-095", "AH-CTK-110", "AH-CTK-111", "AH-CTK-112", "AH-CTK-113"]);
+// No SDK implements the skill points yet, so the reference harness does not
+// declare skill_loads (§3.2).
+for (let n = 190; n <= 202; n++) expectedSkips.add(`AH-CTK-${n}`);
 
 test("the full draft suite is selected", () => {
   assert.ok(vectors.length > 0);

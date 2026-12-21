@@ -202,6 +202,7 @@
             "enum": [
                 "model_calls",
                 "tool_calls",
+                "skill_loads",
                 "parallel_tool_calls",
                 "streaming",
                 "multi_turn",
@@ -211,7 +212,7 @@
                 "incremental_output",
                 "host_declaration"
             ],
-            "description": "int64_json marks vectors whose JSON carries integers beyond 2^53 (within i64/u64): a JavaScript harness cannot even load such a file without silent rounding (JSON.parse), so it omits the capability and skips. bigint_json marks vectors carrying integers beyond u64/i64, which additionally exceed serde_json's integer range — only harness languages whose JSON layer preserves raw numeric tokens (Python int, Go json.Number, .NET JsonNode) can claim it. buffered_output is declaration-only (§12.1a): it appears in a host's declared surface and claim, never as a vector requirement — the CTK's mocked I/O cannot exercise streaming egress. incremental_output marks the streaming/incremental vector part (§12.1 exception): the host declares buffered_output: false, mediates post_model_call incrementally with watermark-gated release (declared exposure bound: none), and its harness can drive a chunked mock stream (scenario respond.stream) and report released_output and persisted content. A host that buffers (buffered_output: true, the default) does not declare it and skips these vectors. host_declaration marks the declaration parts (§7.7.9): the host builds its emitter from the host declaration document the vector carries, through the loader, and surfaces refusal as a load outcome."
+            "description": "int64_json marks vectors whose JSON carries integers beyond 2^53 (within i64/u64): a JavaScript harness cannot even load such a file without silent rounding (JSON.parse), so it omits the capability and skips. bigint_json marks vectors carrying integers beyond u64/i64, which additionally exceed serde_json's integer range — only harness languages whose JSON layer preserves raw numeric tokens (Python int, Go json.Number, .NET JsonNode) can claim it. buffered_output is declaration-only (§12.1a): it appears in a host's declared surface and claim, never as a vector requirement — the CTK's mocked I/O cannot exercise streaming egress. incremental_output marks the streaming/incremental vector part (§12.1 exception): the host declares buffered_output: false, mediates post_model_call incrementally with watermark-gated release (declared exposure bound: none), and its harness can drive a chunked mock stream (scenario respond.stream) and report released_output and persisted content. A host that buffers (buffered_output: true, the default) does not declare it and skips these vectors. host_declaration marks the declaration parts (§7.7.9): the host builds its emitter from the host declaration document the vector carries, through the loader, and surfaces refusal as a load outcome. skill_loads marks vectors that load a skill (§3.2): the host emits pre_skill_load and post_skill_load around each load."
         },
         "Scenario": {
             "type": "object",
@@ -242,6 +243,10 @@
                                         "is_error": {
                                             "type": "boolean",
                                             "default": false
+                                        },
+                                        "loads_skill": {
+                                            "type": "string",
+                                            "description": "Names a scenario skill this invocation loads with args {}. The mock tool performs the load through the host's skill mechanism while it runs, so pre_skill_load and post_skill_load fall between pre_tool_call and post_tool_call, and the verdicted skill content (or the load error) becomes the tool result. `return` is then a sentinel the host never delivers."
                                         }
                                     },
                                     "required": [
@@ -256,6 +261,66 @@
                         ]
                     },
                     "default": []
+                },
+                "skills": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "behavior": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "when_args": {
+                                            "$ref": "#/$defs/RecordUnknown"
+                                        },
+                                        "return": {},
+                                        "is_error": {
+                                            "type": "boolean",
+                                            "default": false
+                                        }
+                                    },
+                                    "required": [
+                                        "return"
+                                    ]
+                                }
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "behavior"
+                        ]
+                    },
+                    "default": [],
+                    "description": "Mock skills, matched like tools: the first behavior whose when_args equals the load args (or has none) supplies the content."
+                },
+                "skill_loads": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            },
+                            "args": {
+                                "$ref": "#/$defs/JsonObject"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "name",
+                            "args"
+                        ]
+                    },
+                    "default": [],
+                    "description": "Skill loads the host performs on its own account, in order, with no tool call: after the input emission permits the turn and before the first pre_model_call. Permitted content enters the messages of the next model call."
                 },
                 "model_script": {
                     "type": "array",
@@ -345,6 +410,12 @@
                 },
                 {
                     "$ref": "#/$defs/PostToolCallInterceptorRule"
+                },
+                {
+                    "$ref": "#/$defs/PreSkillLoadInterceptorRule"
+                },
+                {
+                    "$ref": "#/$defs/PostSkillLoadInterceptorRule"
                 },
                 {
                     "$ref": "#/$defs/OutputInterceptorRule"
@@ -449,6 +520,32 @@
                         "type": "string"
                     }
                 },
+                "skill_loads": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "args": {
+                                "$ref": "#/$defs/JsonObject"
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "args"
+                        ]
+                    },
+                    "description": "The skill loads the mock skill loader actually performed, in order (RunRecord.skill_loads)."
+                },
+                "skill_not_loaded": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Skills the mock skill loader MUST NOT have loaded."
+                },
                 "host_messages_must_contain": {
                     "type": "array",
                     "items": {
@@ -476,7 +573,7 @@
                     "properties": {
                         "posture": {
                             "$ref": "#/$defs/OutcomePosture",
-                            "description": "The declared host posture (§13.1) that selects the expected outcome. tool_seam_host_error: what the host does with the run after a host_error:* deny at pre_tool_call/post_tool_call — \"continue\" (the §6.2 default: surface a tool error to the model and keep the loop going) or \"terminate\" (the host's own semantics terminate the turn, which §6.2 explicitly permits)."
+                            "description": "The declared host posture (§13.1) that selects the expected outcome. tool_seam_host_error: what the host does with the run after a host_error:* deny at pre_tool_call/post_tool_call or pre_skill_load/post_skill_load — \"continue\" (the §6.2 default: surface a tool error to the model and keep the loop going) or \"terminate\" (the host's own semantics terminate the turn, which §6.2 explicitly permits)."
                         },
                         "outcomes": {
                             "type": "object",
@@ -957,6 +1054,108 @@
                 },
                 "return": {
                     "$ref": "https://responsibleai.github.io/agent-hooks/schema/draft/PostToolHookResponse.json",
+                    "description": "The complete hook response (§5): {verdict, extensions?}. Transforms replace a whole member ({input}, {messages}, {response}, {args}, {value}, {output}); agent_startup and agent_shutdown admit no transform. The scripted interceptor returns this value verbatim, including extensions."
+                },
+                "return_invalid": {
+                    "type": "boolean",
+                    "const": false,
+                    "default": false,
+                    "description": "Absent or false: `return` is validated against the response schema for `at`."
+                }
+            },
+            "required": [
+                "at"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            },
+            "description": "An interceptor rule for one interception point whose scripted `return`, when\npresent, MUST be a valid response for that point.",
+            "dependentRequired": {
+                "return_invalid": [
+                    "return"
+                ]
+            },
+            "oneOf": [
+                {
+                    "required": [
+                        "return"
+                    ]
+                },
+                {
+                    "required": [
+                        "fault"
+                    ]
+                }
+            ]
+        },
+        "PreSkillLoadInterceptorRule": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string",
+                    "const": "pre_skill_load"
+                },
+                "match": {
+                    "$ref": "#/$defs/RecordUnknown",
+                    "description": "Dotted-path -> expected-value predicates against the request (<Hook>Request). All must match."
+                },
+                "fault": {
+                    "$ref": "#/$defs/InterceptorFault",
+                    "description": "Fault injection: 'raise' makes the scripted interceptor raise/throw natively (exercises §6.3 host_error:interceptor_failed); 'malformed_verdict' returns a response that fails its per-hook response schema ({\"verdict\": {\"decision\": \"transform\"}}, a transform with no replacement; exercises host_error:verdict_invalid); 'mutate' makes the wrapper mutate the received context in-place and return allow (exercises §7 copy isolation, TM-05); 'hang' makes the scripted interceptor not return before the binding's timeout (exercises §6.3 host_error:interceptor_timeout; the vector sets a small timeout_ms on the binding; under kind ctk.scripted the emitter's own timer must fire, and the wrapper returns allow once the timeout plus a grace period has passed so a host that does not bound execution fails the vector instead of hanging it; under kind ctk.managed the interceptor waits out the bound it was handed, cleans up and reports the typed timeout outcome of §7); 'cancel' is defined only for kind ctk.managed: the managed scripted interceptor reports the typed cancelled outcome at the matched point (exercises the rule that cancellation is deny host_error:interceptor_failed and never continues, §6.3.1). Mutually exclusive with 'return'."
+                },
+                "return": {
+                    "$ref": "https://responsibleai.github.io/agent-hooks/schema/draft/PreSkillHookResponse.json",
+                    "description": "The complete hook response (§5): {verdict, extensions?}. Transforms replace a whole member ({input}, {messages}, {response}, {args}, {value}, {output}); agent_startup and agent_shutdown admit no transform. The scripted interceptor returns this value verbatim, including extensions."
+                },
+                "return_invalid": {
+                    "type": "boolean",
+                    "const": false,
+                    "default": false,
+                    "description": "Absent or false: `return` is validated against the response schema for `at`."
+                }
+            },
+            "required": [
+                "at"
+            ],
+            "unevaluatedProperties": {
+                "not": {}
+            },
+            "description": "An interceptor rule for one interception point whose scripted `return`, when\npresent, MUST be a valid response for that point.",
+            "dependentRequired": {
+                "return_invalid": [
+                    "return"
+                ]
+            },
+            "oneOf": [
+                {
+                    "required": [
+                        "return"
+                    ]
+                },
+                {
+                    "required": [
+                        "fault"
+                    ]
+                }
+            ]
+        },
+        "PostSkillLoadInterceptorRule": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string",
+                    "const": "post_skill_load"
+                },
+                "match": {
+                    "$ref": "#/$defs/RecordUnknown",
+                    "description": "Dotted-path -> expected-value predicates against the request (<Hook>Request). All must match."
+                },
+                "fault": {
+                    "$ref": "#/$defs/InterceptorFault",
+                    "description": "Fault injection: 'raise' makes the scripted interceptor raise/throw natively (exercises §6.3 host_error:interceptor_failed); 'malformed_verdict' returns a response that fails its per-hook response schema ({\"verdict\": {\"decision\": \"transform\"}}, a transform with no replacement; exercises host_error:verdict_invalid); 'mutate' makes the wrapper mutate the received context in-place and return allow (exercises §7 copy isolation, TM-05); 'hang' makes the scripted interceptor not return before the binding's timeout (exercises §6.3 host_error:interceptor_timeout; the vector sets a small timeout_ms on the binding; under kind ctk.scripted the emitter's own timer must fire, and the wrapper returns allow once the timeout plus a grace period has passed so a host that does not bound execution fails the vector instead of hanging it; under kind ctk.managed the interceptor waits out the bound it was handed, cleans up and reports the typed timeout outcome of §7); 'cancel' is defined only for kind ctk.managed: the managed scripted interceptor reports the typed cancelled outcome at the matched point (exercises the rule that cancellation is deny host_error:interceptor_failed and never continues, §6.3.1). Mutually exclusive with 'return'."
+                },
+                "return": {
+                    "$ref": "https://responsibleai.github.io/agent-hooks/schema/draft/PostSkillHookResponse.json",
                     "description": "The complete hook response (§5): {verdict, extensions?}. Transforms replace a whole member ({input}, {messages}, {response}, {args}, {value}, {output}); agent_startup and agent_shutdown admit no transform. The scripted interceptor returns this value verbatim, including extensions."
                 },
                 "return_invalid": {

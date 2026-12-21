@@ -1,0 +1,16 @@
+{
+  "spec": "agent-hooks/draft",
+  "interception_point": "post_skill_load",
+  "timestamp": "2026-10-30T16:00:05Z",
+  "skill_load": {
+    "id": "skill-load-001",
+    "name": "pdf-forms",
+    "args": {
+      "form": "tax-return"
+    }
+  },
+  "skill_result": {
+    "value": "Fill each form field by name, then check the totals.",
+    "is_error": false
+  }
+}

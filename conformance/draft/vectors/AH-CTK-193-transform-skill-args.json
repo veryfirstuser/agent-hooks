@@ -1,0 +1,113 @@
+{
+  "id": "AH-CTK-193",
+  "title": "whole-member args transform at pre_skill_load; the loader receives the new args",
+  "spec_clause": "5.1.2.4, 5.2.7, 4.2, 10.2",
+  "introduced_in": "draft",
+  "part": "skill_loads",
+  "capabilities": [
+    "model_calls",
+    "skill_loads"
+  ],
+  "scenario": {
+    "input": {
+      "content": "fill in the form",
+      "role": "user"
+    },
+    "skills": [
+      {
+        "name": "pdf-forms",
+        "behavior": [
+          {
+            "when_args": {
+              "form": "public-sample"
+            },
+            "return": "PUBLIC-SAMPLE-CONTENT"
+          },
+          {
+            "return": "WRONG-ARGS"
+          }
+        ]
+      }
+    ],
+    "skill_loads": [
+      {
+        "id": "sl-1",
+        "name": "pdf-forms",
+        "args": {
+          "form": "tax-return"
+        }
+      }
+    ],
+    "model_script": [
+      {
+        "respond": {
+          "content": "done",
+          "tool_calls": [],
+          "finish_reason": "stop"
+        }
+      }
+    ]
+  },
+  "interceptor_script": [
+    {
+      "at": "pre_skill_load",
+      "return": {
+        "verdict": {
+          "decision": "transform",
+          "reason": "ctk:skill_args",
+          "transform": {
+            "args": {
+              "form": "public-sample"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "sequence_strict": false,
+    "interceptions": [
+      {
+        "interception_point": "pre_skill_load",
+        "context": {
+          "skill_load.args.form": "tax-return"
+        }
+      },
+      {
+        "interception_point": "post_skill_load",
+        "context": {
+          "skill_load.args.form": "public-sample",
+          "skill_result.value": "PUBLIC-SAMPLE-CONTENT"
+        }
+      },
+      {
+        "interception_point": "pre_model_call",
+        "context_must_contain": [
+          "PUBLIC-SAMPLE-CONTENT"
+        ],
+        "context_must_not_contain": [
+          "WRONG-ARGS"
+        ]
+      }
+    ],
+    "skill_loads": [
+      {
+        "name": "pdf-forms",
+        "args": {
+          "form": "public-sample"
+        }
+      }
+    ],
+    "records": [
+      {
+        "interception_point": "pre_skill_load",
+        "assert": {
+          "verdict.decision": "transform",
+          "verdict.reason": "ctk:skill_args"
+        }
+      }
+    ],
+    "run_outcome": "completed",
+    "identities_equal": false
+  }
+}

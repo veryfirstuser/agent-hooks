@@ -1,0 +1,131 @@
+{
+  "id": "AH-CTK-201",
+  "title": "a skill point with no binding denies the load (host_error:no_interceptor)",
+  "spec_clause": "7, 7.7.5, 11",
+  "introduced_in": "draft",
+  "part": "declaration/bindings",
+  "capabilities": [
+    "host_declaration",
+    "model_calls",
+    "skill_loads"
+  ],
+  "host_declaration": {
+    "spec": "agent-hooks/draft",
+    "surface": {
+      "interception_points": [
+        "agent_startup",
+        "input",
+        "pre_model_call",
+        "post_model_call",
+        "pre_skill_load",
+        "post_skill_load",
+        "output",
+        "agent_shutdown"
+      ],
+      "capabilities": [
+        "host_declaration",
+        "model_calls",
+        "skill_loads"
+      ]
+    },
+    "bindings": [
+      {
+        "id": "no-skills",
+        "kind": "ctk.scripted",
+        "config": {
+          "script": 0
+        },
+        "at": [
+          "agent_startup",
+          "input",
+          "pre_model_call",
+          "post_model_call",
+          "output",
+          "agent_shutdown"
+        ]
+      }
+    ]
+  },
+  "scenario": {
+    "input": {
+      "content": "fill in the form",
+      "role": "user"
+    },
+    "skills": [
+      {
+        "name": "pdf-forms",
+        "behavior": [
+          {
+            "return": "PDF-FORMS-SKILL-CONTENT"
+          }
+        ]
+      }
+    ],
+    "skill_loads": [
+      {
+        "id": "sl-1",
+        "name": "pdf-forms",
+        "args": {
+          "form": "tax-return"
+        }
+      }
+    ],
+    "model_script": [
+      {
+        "respond": {
+          "content": "done",
+          "tool_calls": [],
+          "finish_reason": "stop"
+        }
+      }
+    ]
+  },
+  "interceptor_scripts": [
+    [
+      {
+        "at": "input",
+        "return": {
+          "verdict": {
+            "decision": "allow"
+          }
+        }
+      }
+    ]
+  ],
+  "expect": {
+    "load": {
+      "outcome": "accepted"
+    },
+    "sequence_strict": false,
+    "interceptions": [
+      {
+        "interception_point": "agent_startup"
+      },
+      {
+        "interception_point": "input"
+      }
+    ],
+    "skill_not_loaded": [
+      "pdf-forms"
+    ],
+    "records": [
+      {
+        "interception_point": "pre_skill_load",
+        "assert": {
+          "interceptors_registered": 0,
+          "verdict.decision": "deny",
+          "verdict.reason": "host_error:no_interceptor",
+          "decided_by": null
+        }
+      }
+    ],
+    "run_outcome": "completed",
+    "run_outcome_by_posture": {
+      "posture": "tool_seam_host_error",
+      "outcomes": {
+        "continue": "completed",
+        "terminate": "blocked"
+      }
+    }
+  }
+}

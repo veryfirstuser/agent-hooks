@@ -7,7 +7,7 @@
 > claimed. A cut copies it to a numbered version and the numbered copy
 > gets its own wire string.
 
-> **Status:** Draft · **Version:** `DRAFT` · **Date:** 2026-12-10
+> **Status:** Draft · **Version:** `DRAFT` · **Date:** 2026-12-21
 > **Editors:** Responsible AI / Agent Governance Toolkit
 >
 > This document defines a framework-neutral contract for **lifecycle hooks** in
@@ -122,11 +122,11 @@ not a security certification.
   trusted by the host. They receive the `HooksRequest` payload (which may
   contain user PII, secrets in tool arguments, and model output) and
   any registered interceptor MAY return `deny` at any interception point, or
-  `transform` at the six points permitted by §3. Registering an interceptor is equivalent to
+  `transform` at the eight points permitted by §3. Registering an interceptor is equivalent to
   granting it write access to every action the agent takes.
 - The approval resolver (§9) is inside the host process and is fully
   trusted by the host.
-- The eight interception points in §3 are the paths a conformant host
+- The ten interception points in §3 are the paths a conformant host
   wires. This specification does not claim complete mediation: a
   framework MAY expose code paths (direct tool execution, plugin
   hooks, background tasks) that do not reach any interception point,
@@ -147,11 +147,13 @@ not a security certification.
 | --- | --- |
 | **Host** | An agent framework, SDK, or runtime that executes an agent loop and dispatches to interceptors at each interception point. |
 | **Interceptor** | A component registered with the host that receives a `HooksRequest` and returns its matching `HooksResponse`. |
-| **Interception point** | One of the eight named lifecycle positions in §3. |
+| **Interception point** | One of the ten named lifecycle positions in §3. |
 | **`HooksRequest`** | The JSON payload the host constructs at an interception point per §4. |
 | **`HooksResponse`** | The JSON object an interceptor returns per §5, containing required `verdict` and optional `extensions`. |
 | **Verdict** | The decision content of a `HooksResponse`: `allow`, `deny`, or (where permitted) `transform`, with its decision metadata |
-| **Action** | The host operation immediately following a `pre_*` interception point or immediately preceding a `post_*` interception point (a model call, a tool invocation, emitting output). |
+| **Action** | The host operation immediately following a `pre_*` interception point or immediately preceding a `post_*` interception point (a model call, a tool invocation, a skill load, emitting output). |
+| **Skill** | A named package of instructions, optionally with supporting files, that a host makes available to an agent and loads into its context when needed. |
+| **Skill load** | The host reading a skill's content so that it enters the agent's context, whatever triggered it: the model, a user, or the host itself. Listing a skill's name or description is not a load. |
 | **Permit verdict** | A verdict whose `decision` is `allow` or `transform`. |
 | **Block verdict** | A verdict whose `decision` is `deny` (with or without an `approval` block). |
 | **Liftable deny** | A `deny` verdict carrying an `approval` block (§5.1): denied as-is, unless the approval seam resolves to a permit. |
@@ -168,7 +170,7 @@ not a security certification.
 
 [Pure Specification]
 
-A host MUST emit the following eight interception points. The set is closed;
+A host MUST emit the following ten interception points, subject to §3.2. The set is closed;
 a host MUST NOT emit a `HooksRequest` whose `interception_point` is not one of
 these values.
 
@@ -180,6 +182,8 @@ these values.
 | `post_model_call` | Immediately after each model response is received. | `response` | yes |
 | `pre_tool_call` | Immediately before each tool invocation. | `tool_call.args` | yes |
 | `post_tool_call` | Immediately after each tool invocation completes (success or error). | `tool_result.value` | yes |
+| `pre_skill_load` | Immediately before each skill load. | `skill_load.args` | yes |
+| `post_skill_load` | Immediately after each skill load completes (success or error), before the content enters the agent's context. | `skill_result.value` | yes |
 | `output` | Immediately before the final response is returned to the caller. | `output` | yes |
 | `agent_shutdown` | Once, after the last `output` of a session or on abnormal termination. | none | no |
 
@@ -191,14 +195,22 @@ Within a single session a host MUST emit interception points such that:
 
 1. `agent_startup` precedes every other interception point.
 2. `agent_shutdown` follows every other interception point.
-3. Each `input` precedes the `pre_model_call`, `pre_tool_call`, and `output`
-   hooks that result from it.
+3. Each `input` precedes the `pre_model_call`, `pre_tool_call`,
+   `pre_skill_load`, and `output` hooks that result from it.
 4. Each `pre_model_call` is followed by exactly one corresponding
    `post_model_call` unless the model call is blocked per §6.
    `request_id` (§4.2), when present, is the pairing key; a host that
    emits concurrent model calls SHOULD populate it.
 5. Each `pre_tool_call` is followed by exactly one `post_tool_call` for the
    same `tool_call.id` unless the tool call is blocked per §6.
+6. Each `pre_skill_load` is followed by exactly one `post_skill_load` for the
+   same `skill_load.id` unless the load is blocked per §6.
+
+When a tool call performs a skill load, both pairs are emitted, nested:
+`pre_tool_call`, `pre_skill_load`, `post_skill_load`, `post_tool_call`. The
+skill content in the tool result MUST be the content permitted at
+`post_skill_load`. If the load is blocked, the tool result MUST be an error that
+does not carry the content.
 
 A host that supports multi-turn sessions MAY emit multiple
 `input` → … → `output` cycles between a single `agent_startup` and
@@ -210,9 +222,20 @@ A host that supports multi-turn sessions MAY emit multiple
 
 A host that does not perform model calls (e.g., a pure tool router) MAY omit
 `pre_model_call` and `post_model_call`. A host that does not invoke tools MAY
-omit `pre_tool_call` and `post_tool_call`. Such a host MUST declare its omitted
+omit `pre_tool_call` and `post_tool_call`. A host that does not load skills MAY
+omit `pre_skill_load` and `post_skill_load`. Such a host MUST declare its omitted
 capabilities to the CTK per §13.2 and MUST still emit `agent_startup`, `input`,
 `output`, and `agent_shutdown`.
+
+A host that emits the skill points declares the capability `skill_loads` (§13.1)
+and MUST emit them for every skill load it performs, not only loads the model
+requests. Files an agent reads later, including a skill's supporting files, are
+ordinary tool calls. A general-purpose tool that happens to read a skill's files
+is a skill load only when the host treats it as one.
+
+Before a host adds the skill points to its surface, each binding that applies at
+them needs to support them (§4.5). A skill point with no binding denies every
+load in `enforce` mode (§7).
 
 ---
 
@@ -241,7 +264,7 @@ Every `HooksRequest` MUST contain the following required core fields:
 | Field | Type | Constraint |
 | --- | --- | --- |
 | `spec` | string | MUST be `agent-hooks/draft`, this version's wire string. A released version's contexts carry its own, `agent-hooks/<major>.<minor>`; a host validates each context by the version it names. |
-| `interception_point` | string | MUST be one of the eight values in §3. |
+| `interception_point` | string | MUST be one of the ten values in §3. |
 | `timestamp` | `payloadTimestamp` (`utcDateTime`) | RFC 3339 UTC instant at which the host constructed the context. Its original string is used for payload identity. |
 
 The following well-known metadata fields are OPTIONAL at every interception
@@ -383,6 +406,41 @@ model response. The subsequent tool hooks require nonempty `tool_call.id` and
 `tool_call.args` at `post_tool_call` MUST reflect the arguments actually passed
 to the tool, i.e., the post-`transform` value when a `transform` verdict was
 applied at `pre_tool_call`.
+
+#### `pre_skill_load`
+
+```jsonc
+{
+  "skill_load": { "id": "string", "name": "string", "args": {} }
+}
+```
+
+| Field | Type | Constraint |
+| --- | --- | --- |
+| `skill_load.id` | string | Nonempty identifier of the skill load, created by the host. |
+| `skill_load.name` | string | Nonempty name of the skill. |
+| `skill_load.args` | object | Arguments given to the skill. MUST be an empty object when there are none. |
+
+#### `post_skill_load`
+
+```jsonc
+{
+  "skill_load": { "id": "string", "name": "string", "args": {} },
+  "skill_result": { "value": <any JSON>, "is_error": false }
+}
+```
+
+| Field | Type | Constraint |
+| --- | --- | --- |
+| `skill_load.id` | string | Identifier of the skill load. |
+| `skill_load.name` | string | Name of the skill. |
+| `skill_load.args` | object | Arguments given to the skill. |
+| `skill_result.value` | any JSON | The skill content that will enter the agent's context, or the load error. |
+| `skill_result.is_error` | boolean | Whether the load failed. |
+
+`skill_load.args` at `post_skill_load` MUST reflect the arguments actually used
+for the load, i.e., the post-`transform` value when a `transform` verdict was
+applied at `pre_skill_load`.
 
 #### `output`
 
@@ -582,6 +640,8 @@ hook-specific constraints in §5.2.
 | `post_model_call` | `PostModelHookResponse` | yes |
 | `pre_tool_call` | `PreToolHookResponse` | yes |
 | `post_tool_call` | `PostToolHookResponse` | yes |
+| `pre_skill_load` | `PreSkillHookResponse` | yes |
+| `post_skill_load` | `PostSkillHookResponse` | yes |
 | `output` | `OutputHookResponse` | yes |
 | `agent_shutdown` | `AgentShutdownHookResponse` | no |
 
@@ -653,7 +713,7 @@ Every `Verdict` MUST contain the following required members and MAY contain the 
 
 | Member | Required | Constraint |
 | --- | --- | --- |
-| `decision` | yes | `allow` or `deny`; also `transform` at the six points permitted by §3. |
+| `decision` | yes | `allow` or `deny`; also `transform` at the eight points permitted by §3. |
 | `reason` | no | MUST NOT start with `host_error:`. Free-form machine identifier. |
 | `message` | no | Free-form human-readable text. |
 | `warnings` | no | Array of `{reason?, message?}` objects. Permitted on any decision. A `reason` MUST NOT start with `host_warning:` (§11.1). See §5.1. |
@@ -694,6 +754,8 @@ A Transform Verdict is when `decision == "transform"`. Transform Verdicts MUST c
 | `post_model_call` | `{ "response": <Response> }` | `response`, including `content`, `tool_calls`, and `finish_reason` |
 | `pre_tool_call` | `{ "args": <object> }` | `tool_call.args` |
 | `post_tool_call` | `{ "value": <any JSON> }` | `tool_result.value` |
+| `pre_skill_load` | `{ "args": <object> }` | `skill_load.args` |
+| `post_skill_load` | `{ "value": <any JSON> }` | `skill_result.value` |
 | `output` | `{ "output": <Output> }` | `output`, including `content` |
 
 A Transform Verdict MUST NOT be returned for the `interception points` `agent_startup` and `agent_shutdown`.
@@ -847,7 +909,43 @@ with the complete replacement for `tool_result.value`; it does not replace
 }
 ```
 
-#### 5.2.7 `output`
+#### 5.2.7 `pre_skill_load`
+
+A `pre_skill_load` response contains a `Verdict` object as defined in §5.1.2. When `verdict.decision` is `transform`, it MUST include `verdict.transform.args`
+with the complete replacement for `skill_load.args`; it does not replace the
+complete `skill_load` object.
+
+```json
+{
+  "verdict": {
+    "decision": "transform",
+    "transform": {
+      "args": {
+        "form": "public-sample"
+      }
+    }
+  }
+}
+```
+
+#### 5.2.8 `post_skill_load`
+
+A `post_skill_load` response contains a `Verdict` object as defined in §5.1.2. When `verdict.decision` is `transform`, it MUST include `verdict.transform.value`
+with the complete replacement for `skill_result.value`; it does not replace
+`skill_result` or `skill_load`.
+
+```json
+{
+  "verdict": {
+    "decision": "transform",
+    "transform": {
+      "value": "Fill each form field by name."
+    }
+  }
+}
+```
+
+#### 5.2.9 `output`
 
 An `output` response contains a `Verdict` object as defined in §5.1.2. When `verdict.decision` is `transform`, it MUST include `verdict.transform.output`
 with the complete replacement for the request's `output` member, including
@@ -866,7 +964,7 @@ its `content`.
 }
 ```
 
-#### 5.2.8 `agent_shutdown`
+#### 5.2.10 `agent_shutdown`
 
 `AgentShutdownHookResponse` MUST NOT support a `transform` verdict.
 
@@ -953,10 +1051,10 @@ mode (§8):
 
 ### 6.1 Post-action block semantics
 
-At `post_model_call` and `post_tool_call` the action has already executed. A
+At `post_model_call`, `post_tool_call`, and `post_skill_load` the action has already executed. A
 `deny` (lifted or not, per §7) at these points means the host MUST NOT
-incorporate the result into subsequent agent state: the model response or tool
-result MUST be discarded as if it had errored, and the host MUST NOT
+incorporate the result into subsequent agent state: the model response, tool
+result, or skill content MUST be discarded as if it had errored, and the host MUST NOT
 re-execute the action.
 
 ### 6.1a Session boundaries
@@ -965,7 +1063,7 @@ re-execute the action.
 verdicts there need their own rules:
 
 - A combined `deny` at `agent_startup` means the session MUST NOT
-  process any input: no `input`, model, tool, or `output` interception
+  process any input: no `input`, model, tool, skill, or `output` interception
   point may be emitted afterwards. The host MUST still emit
   `agent_shutdown` (with `summary.reason` = `error`) so the session's
   record trail is closed.
@@ -979,7 +1077,7 @@ verdicts there need their own rules:
 
 When a `pre_*` interception point yields a combined block verdict, the host MUST NOT emit the
 corresponding `post_*` interception point for that action. The host MUST continue the agent
-loop as if the action had failed (e.g., surface a tool error to the model)
+loop as if the action had failed (e.g., surface a tool or skill-load error to the model)
 unless the host's own semantics terminate the turn.
 
 ### 6.3 Failure handling
@@ -1471,7 +1569,7 @@ the bound itself never blocks canonicalisation.
 
 | Member | Type | Default |
 | --- | --- | --- |
-| `interception_points` | set of §3 point names, 4 to 8 | the host's points |
+| `interception_points` | set of §3 point names, 4 to 10 | the host's points |
 | `capabilities` | set from the §13.1 capability list | the host's capabilities |
 | `profiles` | map from profile to the knob values supported | the host's profiles |
 | `buffered_output` | boolean | `true` |
@@ -1485,9 +1583,10 @@ knob member means the default value only. The capability list is the
 (§7.7.9).
 
 The surface MUST satisfy the §3.2 floor (`agent_startup`, `input`,
-`output`, `agent_shutdown` present; model and tool points omitted only
-in pairs), and `model_calls` is listed iff both model points are,
-`tool_calls` iff both tool points are. `incremental_output` requires
+`output`, `agent_shutdown` present; model, tool and skill points omitted
+only in pairs), and `model_calls` is listed iff both model points are,
+`tool_calls` iff both tool points are, `skill_loads` iff both skill points
+are. `incremental_output` requires
 `buffered_output: false` and both model points (it is mediated at
 `post_model_call`, §12.1), so a surface naming it MUST also list
 `model_calls`. The configured composition MUST sit inside the declared
@@ -1867,7 +1966,8 @@ where:
   for its interception point: exactly the fields marked required in
   the per-point `*Request.json` schemas under `spec/draft/schema/generated/`, including
   the nested subfield whitelists (`model.{id}`, `tool_call.{id,name,args}`,
-  `tool_result.{value,is_error}`,
+  `tool_result.{value,is_error}`, `skill_load.{id,name,args}`,
+  `skill_result.{value,is_error}`,
   `response.{content,tool_calls,finish_reason}`, `input.{content,role}`,
   `agent_init.{tools_registered}`, `output.{content}`,
   `summary.{reason}`). All other members — optional and namespaced
@@ -2173,12 +2273,15 @@ tools concurrently. The contract is per tool call, not per batch:
    counter) owns its own synchronization; the host does not serialize
    emissions on its behalf.
 
+The same rules apply to concurrent skill loads: each load has its own
+`pre_skill_load`/`post_skill_load` pair and a distinct `skill_load.id`.
+
 ### 12.3 Resource bounds
 
 [Default Implementation]
 
-Hook input/output content, `messages`, and tool results carry untrusted model/tool
-output, and each emission canonicalizes, hashes, and deep-copies them
+Hook input/output content, `messages`, tool results, and skill content carry
+untrusted model, tool, or third-party text, and each emission canonicalizes, hashes, and deep-copies them
 per interceptor. Hosts SHOULD bound both dimensions before emission and
 fail closed (`host_error:context_invalid`) on breach:
 
@@ -2217,7 +2320,8 @@ There are no conformance tiers, levels, or baseline profiles. A host
 - its identity provider (§10.1),
 - its posture where this specification permits two behaviors:
   `tool_seam_host_error: continue | terminate` (default `continue`) —
-  whether a `host_error:*` deny at `pre_tool_call`/`post_tool_call`
+  whether a `host_error:*` deny at `pre_tool_call`/`post_tool_call` or
+  `pre_skill_load`/`post_skill_load`
   continues the agent loop per §6.2's continue rule or terminates the
   turn under §6.2's "unless the host's own semantics terminate the
   turn" clause. The CTK resolves posture-conditional expectations
@@ -2304,6 +2408,10 @@ threat→mitigation→test traceability is `docs/THREAT-MODEL.md`.
   `extensions.<host>.redacted: ["<field-path>", ...]`, using the host-documented
   notation described in §9. These redaction descriptions do not select
   transform locations; transforms replace only the member fixed by the hook.
+- Skill content is untrusted input that the agent treats as instructions, so it
+  is a prompt-injection path. `post_skill_load` lets a control inspect it before
+  it reaches the model. `pre_skill_load` alone shows which skill was requested,
+  not what it contains.
 - `evidence.verification_pointers` are URIs a host MUST NOT dereference
   automatically; doing so is an SSRF vector.
 - A `transform` verdict replaces a complete hook member the agent will act on.

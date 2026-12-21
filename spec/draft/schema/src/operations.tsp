@@ -37,6 +37,19 @@ interface Interceptor {
   agentShutdown(request: AgentShutdownRequest): AgentShutdownHookResponse;
 }
 
+/**
+ * Host-to-interceptor calls for skill loads (§3, §7), made only by a host that
+ * declares skill_loads (§3.2). They are separate from Interceptor so that an
+ * existing implementation of every Interceptor operation stays complete.
+ */
+interface SkillInterceptor {
+  /** Evaluate pre_skill_load before loading the skill (§3, §4.2). */
+  preSkillLoad(request: PreSkillLoadRequest): PreSkillHookResponse;
+
+  /** Evaluate post_skill_load before the skill content enters the agent's context (§3, §4.2). */
+  postSkillLoad(request: PostSkillLoadRequest): PostSkillHookResponse;
+}
+
 /** Host-to-resolver consultation for a liftable deny (§9). */
 interface ApprovalResolver {
   /**

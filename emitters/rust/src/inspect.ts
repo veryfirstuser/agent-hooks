@@ -63,6 +63,7 @@ import type {
   WireLiteral,
   WireType,
 } from "./contract.js";
+import { isInterceptorInterface } from "./contract.js";
 import { compilePattern } from "./pattern-compiler.js";
 
 export type * from "./contract.js";
@@ -1018,8 +1019,12 @@ export function inspectContracts(program: Program): ContractGraph {
 
   const interfaces: HookInterface[] = [];
   for (const name of ["Interceptor", "ApprovalResolver"]) {
-    const iface = namespace.interfaces.get(name);
-    if (!iface) return fail(name, "missing interface");
+    if (!namespace.interfaces.has(name)) return fail(name, "missing interface");
+  }
+  for (const [name, iface] of namespace.interfaces) {
+    if (!isInterceptorInterface(name) && name !== "ApprovalResolver") {
+      return fail(name, "unsupported interface");
+    }
     const operations = [...iface.operations.values()].map((op) => {
       const [parameter] = op.parameters.properties.values();
       if (op.parameters.properties.size !== 1 || parameter.optional || isTemplateDeclaration(op)) {
@@ -1039,18 +1044,20 @@ export function inspectContracts(program: Program): ContractGraph {
   if (!pointEnum || pointEnum.members.size === 0) {
     fail("InterceptionPoint", "missing or empty InterceptionPoint enum");
   }
-  const interceptorIface = namespace.interfaces.get("Interceptor")!;
+  const interceptorOps = [...namespace.interfaces.values()]
+    .filter((iface) => isInterceptorInterface(iface.name))
+    .flatMap((iface) => [...iface.operations.values()].map((op) => ({ op, label: `${iface.name}.${op.name}` })));
   const opsByPoint = new Map<TspEnumMember, { op: TspOperation; requestModel: Model; responseModel: Model }>();
-  for (const op of interceptorIface.operations.values()) {
+  for (const { op, label } of interceptorOps) {
     if (isTemplateDeclaration(op)) continue;
     const [param] = op.parameters.properties.values();
     const requestModel = canonical(unwrap(param.type));
     const responseModel = canonical(unwrap(op.returnType));
     if (requestModel.kind !== "Model" || !requestModel.name || !getJsonSchema(program, requestModel)) {
-      fail(`Interceptor.${op.name}`, "request parameter must be a @jsonSchema model");
+      fail(label, "request parameter must be a @jsonSchema model");
     }
     if (responseModel.kind !== "Model" || !responseModel.name || !getJsonSchema(program, responseModel)) {
-      fail(`Interceptor.${op.name}`, "return type must be a @jsonSchema model");
+      fail(label, "return type must be a @jsonSchema model");
     }
     const pointProp = requestModel.properties.get("interception_point");
     const pointMember = pointProp ? unwrap(pointProp.type) : undefined;
@@ -1058,7 +1065,7 @@ export function inspectContracts(program: Program): ContractGraph {
       fail(requestModel.name, "interception_point must be a literal InterceptionPoint enum member");
     }
     if (opsByPoint.has(pointMember)) {
-      fail(`InterceptionPoint.${pointMember.name}`, "duplicate Interceptor operation");
+      fail(`InterceptionPoint.${pointMember.name}`, "duplicate interceptor operation");
     }
     opsByPoint.set(pointMember, { op, requestModel, responseModel });
   }
@@ -1070,7 +1077,7 @@ export function inspectContracts(program: Program): ContractGraph {
       fail(`InterceptionPoint.${member.name}`, "must have a non-empty string wire name");
     }
     const paired = opsByPoint.get(member);
-    if (!paired) fail(`InterceptionPoint.${member.name}`, "missing Interceptor operation");
+    if (!paired) fail(`InterceptionPoint.${member.name}`, "missing interceptor operation");
     const transformModel = findTransformModel(member.name, paired.responseModel);
     let transformTarget: PointTransformTarget | null = null;
     if (transformModel) {

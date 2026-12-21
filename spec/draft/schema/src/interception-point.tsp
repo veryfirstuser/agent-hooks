@@ -13,6 +13,8 @@ enum InterceptionPoint {
   PostModelCall: "post_model_call",
   PreToolCall: "pre_tool_call",
   PostToolCall: "post_tool_call",
+  PreSkillLoad: "pre_skill_load",
+  PostSkillLoad: "post_skill_load",
   Output: "output",
   AgentShutdown: "agent_shutdown",
 }

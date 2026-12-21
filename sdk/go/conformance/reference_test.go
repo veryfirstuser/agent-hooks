@@ -12,6 +12,7 @@ package conformance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -32,6 +33,19 @@ var capabilitySkips = map[string]struct{}{
 	"AH-CTK-111": {},
 	"AH-CTK-112": {},
 	"AH-CTK-113": {},
+}
+
+// draftSkips adds the draft's skill vectors: no SDK implements the skill
+// points yet, so the reference harness does not declare skill_loads (§3.2).
+func draftSkips() map[string]struct{} {
+	skips := map[string]struct{}{}
+	for id := range capabilitySkips {
+		skips[id] = struct{}{}
+	}
+	for n := 190; n <= 202; n++ {
+		skips[fmt.Sprintf("AH-CTK-%d", n)] = struct{}{}
+	}
+	return skips
 }
 
 func expectedSkip(id string) bool {
@@ -104,6 +118,7 @@ func TestDraftSuiteVectorsPassUnderTheDraft(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadVectors: %v", err)
 	}
+	expected := draftSkips()
 	skipped := map[string]struct{}{}
 	for _, v := range vectors {
 		r, err := RunVector(context.Background(), NewReferenceHarness(agenthooks.SpecVersionDraft), v)
@@ -112,7 +127,7 @@ func TestDraftSuiteVectorsPassUnderTheDraft(t *testing.T) {
 		}
 		if r.Status == "skip" {
 			skipped[r.ID] = struct{}{}
-			if !expectedSkip(r.ID) {
+			if _, ok := expected[r.ID]; !ok {
 				t.Errorf("%s: unexpected skip: %s", r.ID, r.Detail)
 			}
 			continue
@@ -121,12 +136,12 @@ func TestDraftSuiteVectorsPassUnderTheDraft(t *testing.T) {
 			t.Errorf("%s: %s %s\n  - %s", r.ID, r.Status, r.Detail, strings.Join(r.Failures, "\n  - "))
 		}
 	}
-	if len(skipped) != len(capabilitySkips) {
-		t.Errorf("draft capability skip set: got %v, want %v", skipped, capabilitySkips)
+	if len(skipped) != len(expected) {
+		t.Errorf("draft capability skip set: got %v, want %v", skipped, expected)
 	}
-	for id := range capabilitySkips {
+	for id := range expected {
 		if _, ok := skipped[id]; !ok {
-			t.Errorf("expected-but-not-skipped vector %s: capabilitySkips manifest is stale", id)
+			t.Errorf("expected-but-not-skipped vector %s: draftSkips manifest is stale", id)
 		}
 	}
 }

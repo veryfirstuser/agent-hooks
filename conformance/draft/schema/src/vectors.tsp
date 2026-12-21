@@ -107,11 +107,12 @@ model `vectors.schema` {
 }
 
 /**
- * int64_json marks vectors whose JSON carries integers beyond 2^53 (within i64/u64): a JavaScript harness cannot even load such a file without silent rounding (JSON.parse), so it omits the capability and skips. bigint_json marks vectors carrying integers beyond u64/i64, which additionally exceed serde_json's integer range — only harness languages whose JSON layer preserves raw numeric tokens (Python int, Go json.Number, .NET JsonNode) can claim it. buffered_output is declaration-only (§12.1a): it appears in a host's declared surface and claim, never as a vector requirement — the CTK's mocked I/O cannot exercise streaming egress. incremental_output marks the streaming/incremental vector part (§12.1 exception): the host declares buffered_output: false, mediates post_model_call incrementally with watermark-gated release (declared exposure bound: none), and its harness can drive a chunked mock stream (scenario respond.stream) and report released_output and persisted content. A host that buffers (buffered_output: true, the default) does not declare it and skips these vectors. host_declaration marks the declaration parts (§7.7.9): the host builds its emitter from the host declaration document the vector carries, through the loader, and surfaces refusal as a load outcome.
+ * int64_json marks vectors whose JSON carries integers beyond 2^53 (within i64/u64): a JavaScript harness cannot even load such a file without silent rounding (JSON.parse), so it omits the capability and skips. bigint_json marks vectors carrying integers beyond u64/i64, which additionally exceed serde_json's integer range — only harness languages whose JSON layer preserves raw numeric tokens (Python int, Go json.Number, .NET JsonNode) can claim it. buffered_output is declaration-only (§12.1a): it appears in a host's declared surface and claim, never as a vector requirement — the CTK's mocked I/O cannot exercise streaming egress. incremental_output marks the streaming/incremental vector part (§12.1 exception): the host declares buffered_output: false, mediates post_model_call incrementally with watermark-gated release (declared exposure bound: none), and its harness can drive a chunked mock stream (scenario respond.stream) and report released_output and persisted content. A host that buffers (buffered_output: true, the default) does not declare it and skips these vectors. host_declaration marks the declaration parts (§7.7.9): the host builds its emitter from the host declaration document the vector carries, through the loader, and surfaces refusal as a load outcome. skill_loads marks vectors that load a skill (§3.2): the host emits pre_skill_load and post_skill_load around each load.
  */
 enum Capability {
   model_calls,
   tool_calls,
+  skill_loads,
   parallel_tool_calls,
   streaming,
   multi_turn,
@@ -135,8 +136,33 @@ model Scenario {
       when_args?: Record<unknown>;
       `return`: unknown;
       is_error?: boolean = false;
+
+      /**
+       * Names a scenario skill this invocation loads with args {}. The mock tool performs the load through the host's skill mechanism while it runs, so pre_skill_load and post_skill_load fall between pre_tool_call and post_tool_call, and the verdicted skill content (or the load error) becomes the tool result. `return` is then a sentinel the host never delivers.
+       */
+      loads_skill?: string;
     }[];
   }[] = #[];
+
+  /** Mock skills, matched like tools: the first behavior whose when_args equals the load args (or has none) supplies the content. */
+  skills?: {
+    name: string;
+    behavior: {
+      when_args?: Record<unknown>;
+      `return`: unknown;
+      is_error?: boolean = false;
+    }[];
+  }[] = #[];
+
+  /**
+   * Skill loads the host performs on its own account, in order, with no tool call: after the input emission permits the turn and before the first pre_model_call. Permitted content enters the messages of the next model call.
+   */
+  skill_loads?: {
+    id: string;
+    name: string;
+    args: AgentHooks.JsonObject;
+  }[] = #[];
+
   model_script?: {
     respond: {
       /**
@@ -220,6 +246,16 @@ model PostToolCallInterceptorRule
     AgentHooks.InterceptionPoint.PostToolCall,
     AgentHooks.PostToolHookResponse
   >;
+model PreSkillLoadInterceptorRule
+  is TypedInterceptorRule<
+    AgentHooks.InterceptionPoint.PreSkillLoad,
+    AgentHooks.PreSkillHookResponse
+  >;
+model PostSkillLoadInterceptorRule
+  is TypedInterceptorRule<
+    AgentHooks.InterceptionPoint.PostSkillLoad,
+    AgentHooks.PostSkillHookResponse
+  >;
 model OutputInterceptorRule
   is TypedInterceptorRule<AgentHooks.InterceptionPoint.Output, AgentHooks.OutputHookResponse>;
 model AgentShutdownInterceptorRule
@@ -254,6 +290,8 @@ union InterceptorRule {
   PostModelCallInterceptorRule,
   PreToolCallInterceptorRule,
   PostToolCallInterceptorRule,
+  PreSkillLoadInterceptorRule,
+  PostSkillLoadInterceptorRule,
   OutputInterceptorRule,
   AgentShutdownInterceptorRule,
   InvalidReturnInterceptorRule,
@@ -367,6 +405,15 @@ model Expect {
   }[];
   tool_not_invoked?: string[];
 
+  /** The skill loads the mock skill loader actually performed, in order (RunRecord.skill_loads). */
+  skill_loads?: {
+    name: string;
+    args: AgentHooks.JsonObject;
+  }[];
+
+  /** Skills the mock skill loader MUST NOT have loaded. */
+  skill_not_loaded?: string[];
+
   /**
    * Substrings that MUST each appear in at least one entry of RunRecord.host_messages, the host messages the harness reports the host delivered to the principal during the run, in order (§6.3.1 principal notification: a continuation must name the binding and the host_error:* reason and say the action continued). Same needle caveat as context_must_contain. A vector that omits it asserts nothing about host messages.
    */
@@ -396,7 +443,7 @@ model Expect {
     ...Record<never>;
 
     /**
-     * The declared host posture (§13.1) that selects the expected outcome. tool_seam_host_error: what the host does with the run after a host_error:* deny at pre_tool_call/post_tool_call — "continue" (the §6.2 default: surface a tool error to the model and keep the loop going) or "terminate" (the host's own semantics terminate the turn, which §6.2 explicitly permits).
+     * The declared host posture (§13.1) that selects the expected outcome. tool_seam_host_error: what the host does with the run after a host_error:* deny at pre_tool_call/post_tool_call or pre_skill_load/post_skill_load — "continue" (the §6.2 default: surface a tool error to the model and keep the loop going) or "terminate" (the host's own semantics terminate the turn, which §6.2 explicitly permits).
      */
     posture: OutcomePosture;
 

@@ -95,6 +95,14 @@ export interface HookInterface extends Named {
   readonly operations: readonly Operation[];
 }
 
+/**
+ * `Interceptor` holds the original points; a later group of points goes in its
+ * own `<Group>Interceptor`, so implementers of `Interceptor` do not break.
+ */
+export function isInterceptorInterface(name: string): boolean {
+  return name.endsWith("Interceptor");
+}
+
 export interface PointTransformTarget {
   readonly member: string;
   readonly path: readonly string[];

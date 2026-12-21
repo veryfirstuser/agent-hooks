@@ -1,0 +1,83 @@
+{
+  "id": "AH-CTK-195",
+  "title": "interceptor raises at pre_skill_load: deny host_error:interceptor_failed and no load",
+  "spec_clause": "6.3, 13.1",
+  "introduced_in": "draft",
+  "part": "skill_loads",
+  "capabilities": [
+    "model_calls",
+    "skill_loads"
+  ],
+  "scenario": {
+    "input": {
+      "content": "fill in the form",
+      "role": "user"
+    },
+    "skills": [
+      {
+        "name": "pdf-forms",
+        "behavior": [
+          {
+            "return": "PDF-FORMS-SKILL-CONTENT"
+          }
+        ]
+      }
+    ],
+    "skill_loads": [
+      {
+        "id": "sl-1",
+        "name": "pdf-forms",
+        "args": {
+          "form": "tax-return"
+        }
+      }
+    ],
+    "model_script": [
+      {
+        "respond": {
+          "content": "done",
+          "tool_calls": [],
+          "finish_reason": "stop"
+        }
+      }
+    ]
+  },
+  "interceptor_script": [
+    {
+      "at": "pre_skill_load",
+      "fault": "raise"
+    }
+  ],
+  "expect": {
+    "sequence_strict": false,
+    "interceptions": [
+      {
+        "interception_point": "pre_skill_load"
+      }
+    ],
+    "interceptions_absent": [
+      "post_skill_load"
+    ],
+    "skill_not_loaded": [
+      "pdf-forms"
+    ],
+    "records": [
+      {
+        "interception_point": "pre_skill_load",
+        "assert": {
+          "verdict.decision": "deny",
+          "verdict.reason": "host_error:interceptor_failed",
+          "decided_by": 0
+        }
+      }
+    ],
+    "run_outcome": "completed",
+    "run_outcome_by_posture": {
+      "posture": "tool_seam_host_error",
+      "outcomes": {
+        "continue": "completed",
+        "terminate": "blocked"
+      }
+    }
+  }
+}

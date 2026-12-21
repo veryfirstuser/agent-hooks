@@ -1,0 +1,93 @@
+{
+  "id": "AH-CTK-194",
+  "title": "whole-member value transform at post_skill_load; only the replacement enters the context",
+  "spec_clause": "5.1.2.4, 5.2.8, 10.2, 10.3",
+  "introduced_in": "draft",
+  "part": "skill_loads",
+  "capabilities": [
+    "model_calls",
+    "skill_loads"
+  ],
+  "scenario": {
+    "input": {
+      "content": "fill in the form",
+      "role": "user"
+    },
+    "skills": [
+      {
+        "name": "pdf-forms",
+        "behavior": [
+          {
+            "return": "PDF-FORMS-SKILL-CONTENT"
+          }
+        ]
+      }
+    ],
+    "skill_loads": [
+      {
+        "id": "sl-1",
+        "name": "pdf-forms",
+        "args": {
+          "form": "tax-return"
+        }
+      }
+    ],
+    "model_script": [
+      {
+        "respond": {
+          "content": "done",
+          "tool_calls": [],
+          "finish_reason": "stop"
+        }
+      }
+    ]
+  },
+  "interceptor_script": [
+    {
+      "at": "post_skill_load",
+      "return": {
+        "verdict": {
+          "decision": "transform",
+          "reason": "ctk:skill_redacted",
+          "transform": {
+            "value": "REDACTED-SKILL"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "sequence_strict": false,
+    "interceptions": [
+      {
+        "interception_point": "post_skill_load",
+        "context": {
+          "skill_result.value": "PDF-FORMS-SKILL-CONTENT"
+        }
+      },
+      {
+        "interception_point": "pre_model_call",
+        "context_must_contain": [
+          "REDACTED-SKILL"
+        ],
+        "context_must_not_contain": [
+          "PDF-FORMS-SKILL-CONTENT"
+        ]
+      }
+    ],
+    "records": [
+      {
+        "interception_point": "post_skill_load",
+        "assert": {
+          "verdict.decision": "transform",
+          "verdict.reason": "ctk:skill_redacted"
+        },
+        "absent": [
+          "verdict.transform"
+        ]
+      }
+    ],
+    "run_outcome": "completed",
+    "identities_equal": false
+  }
+}

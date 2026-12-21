@@ -1,0 +1,12 @@
+{
+  "spec": "agent-hooks/draft",
+  "interception_point": "pre_skill_load",
+  "timestamp": "2026-10-30T16:00:04Z",
+  "skill_load": {
+    "id": "skill-load-001",
+    "name": "pdf-forms",
+    "args": {
+      "form": "tax-return"
+    }
+  }
+}

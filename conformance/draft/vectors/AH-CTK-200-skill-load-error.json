@@ -1,0 +1,84 @@
+{
+  "id": "AH-CTK-200",
+  "title": "a failed load emits post_skill_load with is_error true",
+  "spec_clause": "3, 4.2",
+  "introduced_in": "draft",
+  "part": "skill_loads",
+  "capabilities": [
+    "model_calls",
+    "skill_loads"
+  ],
+  "scenario": {
+    "input": {
+      "content": "fill in the form",
+      "role": "user"
+    },
+    "skills": [
+      {
+        "name": "pdf-forms",
+        "behavior": [
+          {
+            "return": "SKILL-UNAVAILABLE",
+            "is_error": true
+          }
+        ]
+      }
+    ],
+    "skill_loads": [
+      {
+        "id": "sl-1",
+        "name": "pdf-forms",
+        "args": {
+          "form": "tax-return"
+        }
+      }
+    ],
+    "model_script": [
+      {
+        "respond": {
+          "content": "done",
+          "tool_calls": [],
+          "finish_reason": "stop"
+        }
+      }
+    ]
+  },
+  "interceptor_script": [
+    {
+      "at": "post_skill_load",
+      "return": {
+        "verdict": {
+          "decision": "allow"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "sequence_strict": false,
+    "interceptions": [
+      {
+        "interception_point": "pre_skill_load"
+      },
+      {
+        "interception_point": "post_skill_load",
+        "context": {
+          "skill_load.id": "sl-1",
+          "skill_result.value": "SKILL-UNAVAILABLE",
+          "skill_result.is_error": true
+        }
+      },
+      {
+        "interception_point": "pre_model_call"
+      }
+    ],
+    "skill_loads": [
+      {
+        "name": "pdf-forms",
+        "args": {
+          "form": "tax-return"
+        }
+      }
+    ],
+    "run_outcome": "completed"
+  }
+}

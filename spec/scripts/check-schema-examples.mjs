@@ -41,6 +41,8 @@ export const legacySchemaMapping = {
   PostModelHookResponse: "post-model-hook-response.schema.json",
   PreToolHookResponse: "pre-tool-hook-response.schema.json",
   PostToolHookResponse: "post-tool-hook-response.schema.json",
+  PreSkillHookResponse: "pre-skill-hook-response.schema.json",
+  PostSkillHookResponse: "post-skill-hook-response.schema.json",
   OutputHookResponse: "output-hook-response.schema.json",
   AgentShutdownHookResponse: "agent-shutdown-hook-response.schema.json",
 };
@@ -54,6 +56,8 @@ export const requestSchemas = {
   post_model_call: "PostModelCallRequest.json",
   pre_tool_call: "PreToolCallRequest.json",
   post_tool_call: "PostToolCallRequest.json",
+  pre_skill_load: "PreSkillLoadRequest.json",
+  post_skill_load: "PostSkillLoadRequest.json",
   output: "OutputRequest.json",
   agent_shutdown: "AgentShutdownRequest.json",
 };
@@ -64,6 +68,8 @@ const hookResponseSchemas = [
   "post-model-hook-response.schema.json",
   "pre-tool-hook-response.schema.json",
   "post-tool-hook-response.schema.json",
+  "pre-skill-hook-response.schema.json",
+  "post-skill-hook-response.schema.json",
   "output-hook-response.schema.json",
   "agent-shutdown-hook-response.schema.json",
 ];
@@ -197,7 +203,8 @@ export async function validateExamples(root = schemaRoot) {
         }
         references = [responseSchema(transformHookResponseSchema[transformMembers[0]])];
       } else {
-        references = hookResponseSchemas.map(responseSchema);
+        // A released bundle has only the points its version defines.
+        references = hookResponseSchemas.map(responseSchema).filter((file) => schemas.has(file));
       }
     } else {
       const reference = Object.hasOwn(mapping, parts[0]) ? mapping[parts[0]] : undefined;

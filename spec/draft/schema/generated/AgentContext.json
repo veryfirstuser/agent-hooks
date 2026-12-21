@@ -21,6 +21,12 @@
             "$ref": "#/$defs/PostToolCallContext"
         },
         {
+            "$ref": "#/$defs/PreSkillLoadContext"
+        },
+        {
+            "$ref": "#/$defs/PostSkillLoadContext"
+        },
+        {
             "$ref": "#/$defs/OutputContext"
         },
         {
@@ -263,6 +269,78 @@
                 "tool_result"
             ],
             "description": "The request at post_tool_call: tool_call and tool_result are required (§4.2)."
+        },
+        "PreSkillLoadContext": {
+            "type": "object",
+            "properties": {
+                "spec": {
+                    "type": "string",
+                    "const": "agent-hooks/draft",
+                    "description": "This version's wire string (§4.1). A released version's contexts\ncarry that version's own string, agent-hooks/<major>.<minor>."
+                },
+                "timestamp": {
+                    "$ref": "#/$defs/payloadTimestamp"
+                },
+                "trace": {
+                    "$ref": "#/$defs/Trace",
+                    "description": "Correlation identifiers; not authentication or authorization evidence."
+                },
+                "interception_point": {
+                    "type": "string",
+                    "const": "pre_skill_load"
+                },
+                "extensions": {
+                    "$ref": "#/$defs/Extensions"
+                },
+                "skill_load": {
+                    "$ref": "#/$defs/SkillLoad"
+                }
+            },
+            "required": [
+                "spec",
+                "timestamp",
+                "interception_point",
+                "skill_load"
+            ],
+            "description": "The request at pre_skill_load: skill_load is required (§4.2)."
+        },
+        "PostSkillLoadContext": {
+            "type": "object",
+            "properties": {
+                "spec": {
+                    "type": "string",
+                    "const": "agent-hooks/draft",
+                    "description": "This version's wire string (§4.1). A released version's contexts\ncarry that version's own string, agent-hooks/<major>.<minor>."
+                },
+                "timestamp": {
+                    "$ref": "#/$defs/payloadTimestamp"
+                },
+                "trace": {
+                    "$ref": "#/$defs/Trace",
+                    "description": "Correlation identifiers; not authentication or authorization evidence."
+                },
+                "interception_point": {
+                    "type": "string",
+                    "const": "post_skill_load"
+                },
+                "extensions": {
+                    "$ref": "#/$defs/Extensions"
+                },
+                "skill_load": {
+                    "$ref": "#/$defs/SkillLoad"
+                },
+                "skill_result": {
+                    "$ref": "#/$defs/SkillResult"
+                }
+            },
+            "required": [
+                "spec",
+                "timestamp",
+                "interception_point",
+                "skill_load",
+                "skill_result"
+            ],
+            "description": "The request at post_skill_load: skill_load and skill_result are required (§4.2)."
         },
         "OutputContext": {
             "type": "object",
@@ -515,6 +593,46 @@
                 "is_error"
             ],
             "description": "Conditional payload of post_tool_call (§4.2)."
+        },
+        "SkillLoad": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Created by the host; pairs the two points of one load (§3.1)."
+                },
+                "name": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "args": {
+                    "$ref": "#/$defs/JsonObject",
+                    "description": "Arguments given to the skill; an empty object when it takes none."
+                }
+            },
+            "required": [
+                "id",
+                "name",
+                "args"
+            ],
+            "description": "Conditional payload of pre_skill_load and post_skill_load (§4.2)."
+        },
+        "SkillResult": {
+            "type": "object",
+            "properties": {
+                "value": {
+                    "description": "The skill content that enters the agent's context, or the load error."
+                },
+                "is_error": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "value",
+                "is_error"
+            ],
+            "description": "Conditional payload of post_skill_load (§4.2)."
         },
         "Output": {
             "type": "object",

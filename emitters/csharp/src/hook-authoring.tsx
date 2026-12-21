@@ -43,11 +43,15 @@ export function PointHookInterfaces(props: {
     return {
       operation,
       method,
+      wireName: entry?.wireName ?? operation.name,
       name: hookInterfaceName(operation, policy),
       key: refkey(operation, "hook-interface"),
       doc,
     };
   });
+  const handled = hooks.length === props.points.length
+    ? "every interception point"
+    : hooks.map((hook) => hook.wireName).join(", ");
   // @alloy-js/csharp InterfaceDeclaration does not expose base interfaces yet,
   // so register the symbol directly and render the base interface list inline.
   const compositeSymbol = cs.createNamedTypeSymbol(props.name, "interface", {
@@ -65,7 +69,7 @@ export function PointHookInterfaces(props: {
       <Declaration symbol={compositeSymbol}>
         <cs.DocComment>
           <cs.DocSummary>
-            Composite hook interface combining all per-point hook interfaces for interceptors that handle every interception point.
+            {`Composite hook interface combining all per-point hook interfaces for interceptors that handle ${handled}.`}
           </cs.DocSummary>
         </cs.DocComment>
         <hbr />

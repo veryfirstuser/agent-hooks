@@ -113,7 +113,8 @@ vectors still need migration from the released format:
 - Transforms are whole-member replacements (§5.1.2.4): `{input}` at
   `input`, `{messages}` at `pre_model_call`, `{response}` at
   `post_model_call`, `{args}` at `pre_tool_call`, `{value}` at
-  `post_tool_call`, `{output}` at `output`. `agent_startup` and
+  `post_tool_call`, `{args}` at `pre_skill_load`, `{value}` at
+  `post_skill_load`, `{output}` at `output`. `agent_startup` and
   `agent_shutdown` admit no transform. The legacy `{path, value}` form
   and the `$target`/`$policy_target` roots are not part of the draft.
 - A negative rule sets `return_invalid: true`; its `return` is meant to
@@ -152,6 +153,25 @@ invocation** `{name, args}` into a list the harness returns in
 actually honoured independently of what the host *reports* in
 `post_tool_call`.
 
+## Mock skills (draft suite)
+
+`scenario.skills[].behavior` uses the same clauses as mock tools and supplies
+skill content. A load happens in one of two ways:
+
+- `scenario.skill_loads` lists loads the host performs itself, in order, after
+  the `input` verdict permits the turn and before the first `pre_model_call`.
+  Use each entry's `id`, `name` and `args`.
+- A tool behavior with `loads_skill` loads that skill, with args `{}`, while the
+  tool runs. The host creates the load `id`. The permitted skill content, or an
+  error if the load is blocked, becomes the tool result. The clause's `return` is
+  a sentinel that must never be delivered.
+
+**Your mock loader MUST record every load it performs** `{name, args}` into
+`RunRecord.skill_loads`. `expect.skill_loads` compares that list exactly, and
+`expect.skill_not_loaded` names skills that must not appear in it. No in-tree
+harness declares `skill_loads` yet, so the runners skip these vectors; runner
+support for both assertions lands with the first harness that does.
+
 ## Capabilities
 
 Declare only what your framework actually does. A vector whose
@@ -170,6 +190,10 @@ survive your JSON layer byte-faithfully (Python `int`, Go
 coerces such literals to a double at load — which is exactly the
 coercion class the core's raw-text scan (§10.2) exists to reject; see
 `AH-CTK-091`.
+
+`skill_loads` (draft only) declares that the host loads skills and emits
+`pre_skill_load` and `post_skill_load` around every load (§3.2). It gates
+`AH-CTK-190` to `AH-CTK-202`.
 
 `buffered_output` (§12.1a) is **declaration-only**: it defaults to
 `true` (the host buffers caller-bound output until the `output`
@@ -213,7 +237,8 @@ expected outcome for that declared surface — a vector never accepts
 
 `tool_seam_host_error: continue | terminate` (default `continue`)
 declares what the host does with the run after a `host_error:*` deny
-at `pre_tool_call`/`post_tool_call` (§6.2): `continue` surfaces a tool
+at `pre_tool_call`/`post_tool_call`, or under the draft at
+`pre_skill_load`/`post_skill_load` (§6.2): `continue` surfaces an
 error to the model and keeps the loop going; `terminate` means the
 host's own semantics terminate the turn — the posture §6.2's "unless
 the host's own semantics terminate the turn" clause permits. Vectors

@@ -337,9 +337,9 @@
                         "$ref": "#/$defs/OpenInterceptionPoint"
                     },
                     "minItems": 4,
-                    "maxItems": 8,
+                    "maxItems": 10,
                     "uniqueItems": true,
-                    "description": "Points the host emits; always includes agent_startup, input, output and\nagent_shutdown (§3.2), and omits the model or tool points only in pairs."
+                    "description": "Points the host emits; always includes agent_startup, input, output and\nagent_shutdown (§3.2), and omits the model, tool or skill points only\nin pairs."
                 },
                 "capabilities": {
                     "type": "array",
@@ -374,9 +374,9 @@
                         "$ref": "#/$defs/OpenInterceptionPoint"
                     },
                     "minItems": 4,
-                    "maxItems": 8,
+                    "maxItems": 10,
                     "uniqueItems": true,
-                    "description": "Points the host emits; always includes agent_startup, input, output and\nagent_shutdown (§3.2), and omits the model or tool points only in pairs."
+                    "description": "Points the host emits; always includes agent_startup, input, output and\nagent_shutdown (§3.2), and omits the model, tool or skill points only\nin pairs."
                 },
                 "capabilities": {
                     "type": "array",
@@ -492,6 +492,10 @@
                 {
                     "type": "string",
                     "const": "tool_calls"
+                },
+                {
+                    "type": "string",
+                    "const": "skill_loads"
                 },
                 {
                     "type": "string",

@@ -23,7 +23,7 @@ import {
 } from "./hook-authoring.js";
 import { OperationHandler } from "./operation-handler.js";
 import {
-  POINT_METADATA_TYPE_NAMES, PointMetadataDeclarations, resolvePointMetadata,
+  isInterceptorInterface, POINT_METADATA_TYPE_NAMES, PointMetadataDeclarations, resolvePointMetadata,
 } from "./point-metadata.js";
 import { getCsharpName } from "../generated-defs/AgentHooks.CSharp.js";
 
@@ -391,12 +391,12 @@ function contracts(program: Program) {
     const methodNames = new Set<string>();
     for (const operation of iface.operations.values()) {
       if (isTemplateDeclaration(operation)) continue;
-      if (iface.name === "Interceptor") {
+      if (isInterceptorInterface(iface)) {
         const hookName = hookInterfaceName(operation, policy);
         if (usedNames.has(hookName)) throw new Error(`Duplicate C# contract name: ${hookName}`);
         usedNames.add(hookName);
       }
-      const prefix = iface.name === "Interceptor" ? "On" : "";
+      const prefix = isInterceptorInterface(iface) ? "On" : "";
       const name = `${prefix}${policy.getName(operation.name, "class")}Async`;
       if (methodNames.has(name)) throw new Error(`Duplicate C# hook method: ${interfaceName}.${name}`);
       methodNames.add(name);
@@ -760,7 +760,7 @@ function GeneratedContracts(): Children {
         <List doubleHardline>
           <>#nullable enable</>
           <For each={[...handlers.entries()]} doubleHardline>
-            {([name, { iface, operations }]) => name === "IInterceptor"
+            {([name, { iface, operations }]) => isInterceptorInterface(iface)
               ? <PointHookInterfaces name={name} operations={operations} points={points.entries} />
               : <cs.InterfaceDeclaration public name={name} doc={xmlDocComments(iface)}>
               <For each={operations} doubleHardline>

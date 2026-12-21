@@ -80,11 +80,11 @@ test("required fixed literals are elided from struct fields and exposed as const
   assert.ok(source.includes('object.optional_literal_bool("optional_flag", true)?'));
 });
 
-function renderInterceptor(names: string[], doc?: string): string {
+function renderInterceptor(names: string[], doc?: string, interfaceName = "Interceptor"): string {
   return renderContracts({
     ...graph(),
     interfaces: [{
-      name: "Interceptor",
+      name: interfaceName,
       doc,
       operations: names.map((name) => ({ name, request: { kind: "string" }, response: { kind: "string" } })),
     }],
@@ -105,6 +105,13 @@ test("an empty Interceptor trait breaks its braces only when its bounds wrap", (
   assert.ok(renderInterceptor([long, "output"]).includes(
     `pub trait Interceptor:\n    ${long}Hook\n    + OutputHook\n{\n}`,
   ));
+});
+
+test("a grouped interceptor interface gets its own composite trait", () => {
+  const source = renderInterceptor(["preSkillLoad", "postSkillLoad"], undefined, "SkillInterceptor");
+  assert.ok(source.includes("pub trait SkillInterceptor: PreSkillLoadHook + PostSkillLoadHook {}"));
+  assert.ok(source.includes("impl<T> SkillInterceptor for T where T: PreSkillLoadHook + PostSkillLoadHook + ?Sized {}"));
+  assert.ok(!/\bInterceptor\b/.test(source));
 });
 
 test("colliding Rust identifiers are rejected before code is generated", () => {

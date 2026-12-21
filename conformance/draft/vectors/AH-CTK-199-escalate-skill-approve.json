@@ -1,0 +1,105 @@
+{
+  "id": "AH-CTK-199",
+  "title": "liftable deny at pre_skill_load: approval lifts it and the skill loads",
+  "spec_clause": "9, 10.2",
+  "introduced_in": "draft",
+  "part": "skill_loads",
+  "capabilities": [
+    "model_calls",
+    "skill_loads"
+  ],
+  "scenario": {
+    "input": {
+      "content": "fill in the form",
+      "role": "user"
+    },
+    "skills": [
+      {
+        "name": "pdf-forms",
+        "behavior": [
+          {
+            "return": "PDF-FORMS-SKILL-CONTENT"
+          }
+        ]
+      }
+    ],
+    "skill_loads": [
+      {
+        "id": "sl-1",
+        "name": "pdf-forms",
+        "args": {
+          "form": "tax-return"
+        }
+      }
+    ],
+    "model_script": [
+      {
+        "respond": {
+          "content": "done",
+          "tool_calls": [],
+          "finish_reason": "stop"
+        }
+      }
+    ]
+  },
+  "interceptor_script": [
+    {
+      "at": "pre_skill_load",
+      "match": {
+        "skill_load.name": "pdf-forms"
+      },
+      "return": {
+        "verdict": {
+          "decision": "deny",
+          "reason": "ctk:requires_approval",
+          "approval": {}
+        }
+      }
+    }
+  ],
+  "approval_script": [
+    {
+      "match": {
+        "skill_load.name": "pdf-forms"
+      },
+      "resolve": {
+        "outcome": "approve",
+        "echo_recomputed": true,
+        "verdict": {
+          "decision": "allow"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "sequence_strict": false,
+    "interceptions": [
+      {
+        "interception_point": "pre_skill_load"
+      },
+      {
+        "interception_point": "post_skill_load"
+      }
+    ],
+    "skill_loads": [
+      {
+        "name": "pdf-forms",
+        "args": {
+          "form": "tax-return"
+        }
+      }
+    ],
+    "records": [
+      {
+        "interception_point": "pre_skill_load",
+        "assert": {
+          "verdict.decision": "allow",
+          "resolved_by": "approval",
+          "decided_by": 0,
+          "identity_provider": "jcs-sha256"
+        }
+      }
+    ],
+    "run_outcome": "completed"
+  }
+}

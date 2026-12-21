@@ -51,6 +51,8 @@ test("unknown members validate in requests, verdicts, approvals and records", as
     ["pre-model-call", "PreModelCallRequest", "model"],
     ["post-model-call", "PostModelCallRequest", "response"],
     ["post-tool-call", "PostToolCallRequest", "tool_result"],
+    ["pre-skill-load", "PreSkillLoadRequest", "skill_load"],
+    ["post-skill-load", "PostSkillLoadRequest", "skill_result"],
     ["output", "OutputRequest", "output"],
   ];
   for (const [name, type, member] of cases) {

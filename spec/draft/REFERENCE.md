@@ -244,6 +244,8 @@ enum InterceptionPoint {
   PostModelCall: "post_model_call",
   PreToolCall: "pre_tool_call",
   PostToolCall: "post_tool_call",
+  PreSkillLoad: "pre_skill_load",
+  PostSkillLoad: "post_skill_load",
   Output: "output",
   AgentShutdown: "agent_shutdown",
 }
@@ -272,6 +274,14 @@ Value: `"pre_tool_call"`.
 #### `PostToolCall`
 
 Value: `"post_tool_call"`.
+
+#### `PreSkillLoad`
+
+Value: `"pre_skill_load"`.
+
+#### `PostSkillLoad`
+
+Value: `"post_skill_load"`.
 
 #### `Output`
 
@@ -370,13 +380,19 @@ union OpenInterceptionPoint {
 - [`payloadTimestamp`](#agenthooks-payloadtimestamp)
 - [`PostModelCallContext`](#agenthooks-postmodelcallcontext)
 - [`PostModelCallRequest`](#agenthooks-postmodelcallrequest)
+- [`PostSkillLoadContext`](#agenthooks-postskillloadcontext)
+- [`PostSkillLoadRequest`](#agenthooks-postskillloadrequest)
 - [`PostToolCallContext`](#agenthooks-posttoolcallcontext)
 - [`PostToolCallRequest`](#agenthooks-posttoolcallrequest)
 - [`PreModelCallContext`](#agenthooks-premodelcallcontext)
 - [`PreModelCallRequest`](#agenthooks-premodelcallrequest)
+- [`PreSkillLoadContext`](#agenthooks-preskillloadcontext)
+- [`PreSkillLoadRequest`](#agenthooks-preskillloadrequest)
 - [`PreToolCallContext`](#agenthooks-pretoolcallcontext)
 - [`PreToolCallRequest`](#agenthooks-pretoolcallrequest)
 - [`Response`](#agenthooks-response)
+- [`SkillLoad`](#agenthooks-skillload)
+- [`SkillResult`](#agenthooks-skillresult)
 - [`Summary`](#agenthooks-summary)
 - [`SummaryReason`](#agenthooks-summaryreason)
 - [`ToolCall`](#agenthooks-toolcall)
@@ -403,6 +419,8 @@ union AgentContext {
   PostModelCallContext,
   PreToolCallContext,
   PostToolCallContext,
+  PreSkillLoadContext,
+  PostSkillLoadContext,
   OutputContext,
   AgentShutdownContext,
 }
@@ -414,6 +432,8 @@ union AgentContext {
 - [`PostModelCallContext`](#agenthooks-postmodelcallcontext)
 - [`PreToolCallContext`](#agenthooks-pretoolcallcontext)
 - [`PostToolCallContext`](#agenthooks-posttoolcallcontext)
+- [`PreSkillLoadContext`](#agenthooks-preskillloadcontext)
+- [`PostSkillLoadContext`](#agenthooks-postskillloadcontext)
 - [`OutputContext`](#agenthooks-outputcontext)
 - [`AgentShutdownContext`](#agenthooks-agentshutdowncontext)
 
@@ -1073,6 +1093,100 @@ Type: `string`.
 
 Type: [`Usage`](#agenthooks-usage).
 
+<a id="agenthooks-postskillloadcontext"></a>
+
+### `PostSkillLoadContext`
+
+The request at post_skill_load: skill_load and skill_result are required (§4.2).
+
+```typespec
+model PostSkillLoadContext {
+  ...HooksRequest<InterceptionPoint.PostSkillLoad>;
+  skill_load: SkillLoad;
+  skill_result: SkillResult;
+}
+```
+
+#### `spec`
+
+This version's wire string (§4.1). A released version's contexts
+carry that version's own string, agent-hooks/&lt;major&gt;.&lt;minor&gt;.
+
+Type: `"agent-hooks/draft"`.
+
+#### `timestamp`
+
+Type: [`payloadTimestamp`](#agenthooks-payloadtimestamp).
+
+#### `trace?`
+
+Correlation identifiers; not authentication or authorization evidence.
+
+Type: [`Trace`](#agenthooks-trace).
+
+#### `interception_point`
+
+Type: [`InterceptionPoint.PostSkillLoad`](#agenthooks-interceptionpoint).
+
+#### `extensions?`
+
+Type: [`Extensions`](#agenthooks-extensions).
+
+#### `skill_load`
+
+Type: [`SkillLoad`](#agenthooks-skillload).
+
+#### `skill_result`
+
+Type: [`SkillResult`](#agenthooks-skillresult).
+
+<a id="agenthooks-postskillloadrequest"></a>
+
+### `PostSkillLoadRequest`
+
+Agent Hooks post_skill_load request
+
+Candidate request at post_skill_load; unknown members are ignored (§4.5).
+
+```typespec
+model PostSkillLoadRequest {
+  ...PostSkillLoadContext;
+}
+```
+
+#### `spec`
+
+This version's wire string (§4.1). A released version's contexts
+carry that version's own string, agent-hooks/&lt;major&gt;.&lt;minor&gt;.
+
+Type: `"agent-hooks/draft"`.
+
+#### `timestamp`
+
+Type: [`payloadTimestamp`](#agenthooks-payloadtimestamp).
+
+#### `trace?`
+
+Correlation identifiers; not authentication or authorization evidence.
+
+Type: [`Trace`](#agenthooks-trace).
+
+#### `interception_point`
+
+Type: [`InterceptionPoint.PostSkillLoad`](#agenthooks-interceptionpoint).
+
+#### `extensions?`
+
+Type: [`Extensions`](#agenthooks-extensions).
+
+#### `skill_load`
+
+Type: [`SkillLoad`](#agenthooks-skillload).
+
+#### `skill_result`
+
+Type: [`SkillResult`](#agenthooks-skillresult).
+
 <a id="agenthooks-posttoolcallcontext"></a>
 
 ### `PostToolCallContext`
@@ -1279,6 +1393,91 @@ Type: [`ToolDecl`](#agenthooks-tooldecl)[].
 
 Type: `string`.
 
+<a id="agenthooks-preskillloadcontext"></a>
+
+### `PreSkillLoadContext`
+
+The request at pre_skill_load: skill_load is required (§4.2).
+
+```typespec
+model PreSkillLoadContext {
+  ...HooksRequest<InterceptionPoint.PreSkillLoad>;
+  skill_load: SkillLoad;
+}
+```
+
+#### `spec`
+
+This version's wire string (§4.1). A released version's contexts
+carry that version's own string, agent-hooks/&lt;major&gt;.&lt;minor&gt;.
+
+Type: `"agent-hooks/draft"`.
+
+#### `timestamp`
+
+Type: [`payloadTimestamp`](#agenthooks-payloadtimestamp).
+
+#### `trace?`
+
+Correlation identifiers; not authentication or authorization evidence.
+
+Type: [`Trace`](#agenthooks-trace).
+
+#### `interception_point`
+
+Type: [`InterceptionPoint.PreSkillLoad`](#agenthooks-interceptionpoint).
+
+#### `extensions?`
+
+Type: [`Extensions`](#agenthooks-extensions).
+
+#### `skill_load`
+
+Type: [`SkillLoad`](#agenthooks-skillload).
+
+<a id="agenthooks-preskillloadrequest"></a>
+
+### `PreSkillLoadRequest`
+
+Agent Hooks pre_skill_load request
+
+Candidate request at pre_skill_load; unknown members are ignored (§4.5).
+
+```typespec
+model PreSkillLoadRequest {
+  ...PreSkillLoadContext;
+}
+```
+
+#### `spec`
+
+This version's wire string (§4.1). A released version's contexts
+carry that version's own string, agent-hooks/&lt;major&gt;.&lt;minor&gt;.
+
+Type: `"agent-hooks/draft"`.
+
+#### `timestamp`
+
+Type: [`payloadTimestamp`](#agenthooks-payloadtimestamp).
+
+#### `trace?`
+
+Correlation identifiers; not authentication or authorization evidence.
+
+Type: [`Trace`](#agenthooks-trace).
+
+#### `interception_point`
+
+Type: [`InterceptionPoint.PreSkillLoad`](#agenthooks-interceptionpoint).
+
+#### `extensions?`
+
+Type: [`Extensions`](#agenthooks-extensions).
+
+#### `skill_load`
+
+Type: [`SkillLoad`](#agenthooks-skillload).
+
 <a id="agenthooks-pretoolcallcontext"></a>
 
 ### `PreToolCallContext`
@@ -1389,6 +1588,68 @@ Type: [`ToolCallRequest`](#agenthooks-toolcallrequest)[].
 #### `finish_reason`
 
 Type: `string`.
+
+<a id="agenthooks-skillload"></a>
+
+### `SkillLoad`
+
+Conditional payload of pre_skill_load and post_skill_load (§4.2).
+
+```typespec
+model SkillLoad {
+  @minLength(1)
+  id: string;
+
+  @minLength(1)
+  name: string;
+
+  args: JsonObject;
+}
+```
+
+#### `id`
+
+Created by the host; pairs the two points of one load (§3.1).
+
+Type: `string`.
+
+minLength: `1`
+
+#### `name`
+
+Type: `string`.
+
+minLength: `1`
+
+#### `args`
+
+Arguments given to the skill; an empty object when it takes none.
+
+Type: [`JsonObject`](#agenthooks-jsonobject).
+
+<a id="agenthooks-skillresult"></a>
+
+### `SkillResult`
+
+Conditional payload of post_skill_load (§4.2).
+
+```typespec
+model SkillResult {
+  value: unknown;
+
+  is_error: boolean;
+}
+```
+
+#### `value`
+
+The skill content that enters the agent's context, or the load error.
+
+Type: `unknown`.
+
+#### `is_error`
+
+Type: `boolean`.
 
 <a id="agenthooks-summary"></a>
 
@@ -1619,10 +1880,14 @@ minimum: `0`
 - [`OutputHookTransform`](#agenthooks-outputhooktransform)
 - [`PostModelHookResponse`](#agenthooks-postmodelhookresponse)
 - [`PostModelHookTransform`](#agenthooks-postmodelhooktransform)
+- [`PostSkillHookResponse`](#agenthooks-postskillhookresponse)
+- [`PostSkillHookTransform`](#agenthooks-postskillhooktransform)
 - [`PostToolHookResponse`](#agenthooks-posttoolhookresponse)
 - [`PostToolHookTransform`](#agenthooks-posttoolhooktransform)
 - [`PreModelHookResponse`](#agenthooks-premodelhookresponse)
 - [`PreModelHookTransform`](#agenthooks-premodelhooktransform)
+- [`PreSkillHookResponse`](#agenthooks-preskillhookresponse)
+- [`PreSkillHookTransform`](#agenthooks-preskillhooktransform)
 - [`PreToolHookResponse`](#agenthooks-pretoolhookresponse)
 - [`PreToolHookTransform`](#agenthooks-pretoolhooktransform)
 
@@ -1795,6 +2060,42 @@ model PostModelHookTransform {
 
 Type: [`Response`](#agenthooks-response).
 
+<a id="agenthooks-postskillhookresponse"></a>
+
+### `PostSkillHookResponse`
+
+Agent Hooks post_skill_load response
+
+post_skill_load response.
+
+```typespec
+model PostSkillHookResponse is HookResponse<Verdict<PostSkillHookTransform>>;
+```
+
+#### `verdict`
+
+Type: [`AllowVerdict`](#agenthooks-allowverdict) | [`DenyVerdict`](#agenthooks-denyverdict) | [`TransformVerdict`](#agenthooks-transformverdict)&lt;[`PostSkillHookTransform`](#agenthooks-postskillhooktransform)&gt;.
+
+#### `extensions?`
+
+Type: [`Extensions`](#agenthooks-extensions).
+
+<a id="agenthooks-postskillhooktransform"></a>
+
+### `PostSkillHookTransform`
+
+Replaces only the value of the skill result.
+
+```typespec
+model PostSkillHookTransform {
+  value: SkillResult.value;
+}
+```
+
+#### `value`
+
+Type: `unknown`.
+
 <a id="agenthooks-posttoolhookresponse"></a>
 
 ### `PostToolHookResponse`
@@ -1866,6 +2167,42 @@ model PreModelHookTransform {
 #### `messages`
 
 Type: [`Message`](#agenthooks-message)[].
+
+<a id="agenthooks-preskillhookresponse"></a>
+
+### `PreSkillHookResponse`
+
+Agent Hooks pre_skill_load response
+
+pre_skill_load response.
+
+```typespec
+model PreSkillHookResponse is HookResponse<Verdict<PreSkillHookTransform>>;
+```
+
+#### `verdict`
+
+Type: [`AllowVerdict`](#agenthooks-allowverdict) | [`DenyVerdict`](#agenthooks-denyverdict) | [`TransformVerdict`](#agenthooks-transformverdict)&lt;[`PreSkillHookTransform`](#agenthooks-preskillhooktransform)&gt;.
+
+#### `extensions?`
+
+Type: [`Extensions`](#agenthooks-extensions).
+
+<a id="agenthooks-preskillhooktransform"></a>
+
+### `PreSkillHookTransform`
+
+Replaces the complete skill args for the pre-skill hook.
+
+```typespec
+model PreSkillHookTransform {
+  args: SkillLoad.args;
+}
+```
+
+#### `args`
+
+Type: [`JsonObject`](#agenthooks-jsonobject).
 
 <a id="agenthooks-pretoolhookresponse"></a>
 
@@ -3048,11 +3385,12 @@ not: `{"required":["exposure_bound"]}`
 #### `interception_points?`
 
 Points the host emits; always includes agent_startup, input, output and
-agent_shutdown (§3.2), and omits the model or tool points only in pairs.
+agent_shutdown (§3.2), and omits the model, tool or skill points only
+in pairs.
 
 Type: [`OpenInterceptionPoint`](#agenthooks-openinterceptionpoint)[].
 
-minItems: `4`; maxItems: `8`; uniqueItems
+minItems: `4`; maxItems: `10`; uniqueItems
 
 #### `capabilities?`
 
@@ -3082,6 +3420,7 @@ host_declaration.
 union Capability {
   ModelCalls: "model_calls",
   ToolCalls: "tool_calls",
+  SkillLoads: "skill_loads",
   ParallelToolCalls: "parallel_tool_calls",
   Streaming: "streaming",
   MultiTurn: "multi_turn",
@@ -3095,6 +3434,7 @@ union Capability {
 
 - `"model_calls"`
 - `"tool_calls"`
+- `"skill_loads"`
 - `"parallel_tool_calls"`
 - `"streaming"`
 - `"multi_turn"`
@@ -3649,7 +3989,7 @@ union Surface {
 model SurfaceBase {
   @uniqueItems
   @minItems(4)
-  @maxItems(8)
+  @maxItems(10)
   interception_points?: OpenInterceptionPoint[];
 
   @uniqueItems
@@ -3662,11 +4002,12 @@ model SurfaceBase {
 #### `interception_points?`
 
 Points the host emits; always includes agent_startup, input, output and
-agent_shutdown (§3.2), and omits the model or tool points only in pairs.
+agent_shutdown (§3.2), and omits the model, tool or skill points only
+in pairs.
 
 Type: [`OpenInterceptionPoint`](#agenthooks-openinterceptionpoint)[].
 
-minItems: `4`; maxItems: `8`; uniqueItems
+minItems: `4`; maxItems: `10`; uniqueItems
 
 #### `capabilities?`
 
@@ -3778,11 +4119,12 @@ model UnbufferedSurface {
 #### `interception_points?`
 
 Points the host emits; always includes agent_startup, input, output and
-agent_shutdown (§3.2), and omits the model or tool points only in pairs.
+agent_shutdown (§3.2), and omits the model, tool or skill points only
+in pairs.
 
 Type: [`OpenInterceptionPoint`](#agenthooks-openinterceptionpoint)[].
 
-minItems: `4`; maxItems: `8`; uniqueItems
+minItems: `4`; maxItems: `10`; uniqueItems
 
 #### `capabilities?`
 

@@ -9,6 +9,8 @@
         "post_model_call",
         "pre_tool_call",
         "post_tool_call",
+        "pre_skill_load",
+        "post_skill_load",
         "output",
         "agent_shutdown"
     ],

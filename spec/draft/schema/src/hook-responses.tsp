@@ -28,6 +28,16 @@ model PostToolHookTransform {
   value: ToolResult.value;
 }
 
+/** Replaces the complete skill args for the pre-skill hook. */
+model PreSkillHookTransform {
+  args: SkillLoad.args;
+}
+
+/** Replaces only the value of the skill result. */
+model PostSkillHookTransform {
+  value: SkillResult.value;
+}
+
 /** Replaces the complete output payload. */
 model OutputHookTransform {
   output: Output;
@@ -87,6 +97,22 @@ model PreToolHookResponse is HookResponse<Verdict<PreToolHookTransform>>;
 @jsonSchema
 @summary("Agent Hooks post_tool_call response")
 model PostToolHookResponse is HookResponse<Verdict<PostToolHookTransform>>;
+
+// Example: [allow](../examples/PreSkillHookResponse/allow.json)
+// Example: [deny](../examples/PreSkillHookResponse/deny.json)
+// Example: [transform](../examples/PreSkillHookResponse/transform.json)
+/** pre_skill_load response. */
+@jsonSchema
+@summary("Agent Hooks pre_skill_load response")
+model PreSkillHookResponse is HookResponse<Verdict<PreSkillHookTransform>>;
+
+// Example: [allow](../examples/PostSkillHookResponse/allow.json)
+// Example: [deny](../examples/PostSkillHookResponse/deny.json)
+// Example: [transform](../examples/PostSkillHookResponse/transform.json)
+/** post_skill_load response. */
+@jsonSchema
+@summary("Agent Hooks post_skill_load response")
+model PostSkillHookResponse is HookResponse<Verdict<PostSkillHookTransform>>;
 
 // Example: [allow](../examples/OutputHookResponse/allow.json)
 // Example: [deny](../examples/OutputHookResponse/deny.json)

@@ -40,6 +40,8 @@ test("unmarked scripted returns must match each hook's response schema", () => {
     "post_model_call",
     "pre_tool_call",
     "post_tool_call",
+    "pre_skill_load",
+    "post_skill_load",
     "output",
     "agent_shutdown",
   ];
@@ -77,7 +79,7 @@ test("unmarked scripted returns must match each hook's response schema", () => {
   expectValidity(validate, { at: "input", return: "invalid", return_invalid: true }, false, "response must be an object");
 });
 
-test("each transform is accepted only at its matching hook", async () => {
+test("each transform is accepted only at hooks that replace the same member", async () => {
   const validate = validator("#/$defs/InterceptorRule");
   const transforms = [
     ["input", "InputHookResponse"],
@@ -85,15 +87,21 @@ test("each transform is accepted only at its matching hook", async () => {
     ["post_model_call", "PostModelHookResponse"],
     ["pre_tool_call", "PreToolHookResponse"],
     ["post_tool_call", "PostToolHookResponse"],
+    ["pre_skill_load", "PreSkillHookResponse"],
+    ["post_skill_load", "PostSkillHookResponse"],
     ["output", "OutputHookResponse"],
   ];
   const points = ["agent_startup", ...transforms.map(([at]) => at), "agent_shutdown"];
+  // Tool and skill hooks share the member they replace (§5.1.2.4).
+  const members = Object.fromEntries(transforms.map(([at]) => [at, at]));
+  members.pre_skill_load = "pre_tool_call";
+  members.post_skill_load = "post_tool_call";
   for (const [hook, schema] of transforms) {
     const example = path.join(root, "spec", "draft", "schema", "examples", schema, "transform.json");
     const response = JSON.parse(await readFile(example, "utf8"));
     for (const at of points) {
       const rule = { at, return: response };
-      expectValidity(validate, rule, at === hook, `${hook} transform at ${at}`);
+      expectValidity(validate, rule, members[at] === members[hook] && at in members, `${hook} transform at ${at}`);
       expectValidity(validate, { ...rule, return_invalid: true }, true, `${hook} marked at ${at}`);
     }
   }

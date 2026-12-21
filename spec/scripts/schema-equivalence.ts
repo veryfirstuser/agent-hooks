@@ -62,6 +62,8 @@ const POINTS = [
   "post_model_call",
   "pre_tool_call",
   "post_tool_call",
+  "pre_skill_load",
+  "post_skill_load",
   "output",
   "agent_shutdown",
 ];
@@ -329,6 +331,8 @@ function handWritten(): void {
     },
     pre_tool_call: { tool_call: { id: "c", name: "t", args: {} } },
     post_tool_call: { tool_call: { id: "c", name: "t", args: {} }, tool_result: { value: 1, is_error: false } },
+    pre_skill_load: { skill_load: { id: "l", name: "s", args: {} } },
+    post_skill_load: { skill_load: { id: "l", name: "s", args: {} }, skill_result: { value: "x", is_error: false } },
     output: { output: { content: "x" } },
     agent_shutdown: { summary: { reason: "completed" } },
   };
@@ -732,6 +736,8 @@ const RESPONSE_SCHEMA_NAMES: Record<string, string> = {
   post_model_call: "post-model",
   pre_tool_call: "pre-tool",
   post_tool_call: "post-tool",
+  pre_skill_load: "pre-skill",
+  post_skill_load: "post-skill",
   output: "output",
   agent_shutdown: "agent-shutdown",
 };

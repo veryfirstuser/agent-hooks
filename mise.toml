@@ -14,6 +14,9 @@ rust = { version = "1.95.0", components = ["clippy", "rustfmt"] }
 idiomatic_version_file_enable_tools = ["pnpm"]
 
 [env]
+# Recent macOS refuses to load the Python extension after the default release
+# strip ("mis-aligned LINKEDIT string pool").
+CARGO_PROFILE_RELEASE_STRIP = "none"
 # sdk/go links the Rust FFI library that sdk/rust builds.
 CGO_ENABLED = "1"
 CGO_LDFLAGS = "-L{{config_root}}/sdk/rust/target/release"

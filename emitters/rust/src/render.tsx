@@ -28,6 +28,7 @@ import {
   type WireLiteral,
   type WireType,
 } from "./inspect.js";
+import { isInterceptorInterface } from "./contract.js";
 import { compilePattern, emitRustPatternFn } from "./pattern-compiler.js";
 
 type ModelDecl = Extract<Declaration, { kind: "model" }>;
@@ -2161,10 +2162,10 @@ class Renderer {
         blocks.push(this.#hookTrait("ApprovalResolver", spec.operations[0], spec.doc));
         continue;
       }
-      if (spec.name !== "Interceptor" || spec.operations.length === 0) {
+      if (!isInterceptorInterface(spec.name) || spec.operations.length === 0) {
         fail("unsupported hook interface");
       }
-      claim(this.#names, "Interceptor", "colliding Rust trait identifier");
+      claim(this.#names, spec.name, "colliding Rust trait identifier");
       // Preserve TypeSpec declaration order (§3 lifecycle order!).
       const names = new Set<string>();
       const hooks = spec.operations.map((operation) => {
@@ -2176,7 +2177,7 @@ class Renderer {
       const documentation = doc(spec.doc);
       const combined = (
         <RustDeclaration
-          name="Interceptor"
+          name={spec.name}
           nameKind="trait"
           pub
           doc={documentation ? <DocComment>{documentation}</DocComment> : undefined}
@@ -2188,11 +2189,11 @@ class Renderer {
           </group>
         </RustDeclaration>
       );
-      const blanket = `impl<T> Interceptor for T where T: ${bounds.join(" + ")} + ?Sized {}`;
+      const blanket = `impl<T> ${spec.name} for T where T: ${bounds.join(" + ")} + ?Sized {}`;
       const implementation = blanket.length <= 100
         ? blanket
         : [
-            "impl<T> Interceptor for T where",
+            `impl<T> ${spec.name} for T where`,
             `    T: ${bounds.join("\n        + ")}\n        + ?Sized`,
             "{",
             "}",

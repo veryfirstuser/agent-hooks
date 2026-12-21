@@ -81,6 +81,27 @@ model ToolResult {
   duration_ms?: float64;
 }
 
+/** Conditional payload of pre_skill_load and post_skill_load (§4.2). */
+model SkillLoad {
+  /** Created by the host; pairs the two points of one load (§3.1). */
+  @minLength(1)
+  id: string;
+
+  @minLength(1)
+  name: string;
+
+  /** Arguments given to the skill; an empty object when it takes none. */
+  args: JsonObject;
+}
+
+/** Conditional payload of post_skill_load (§4.2). */
+model SkillResult {
+  /** The skill content that enters the agent's context, or the load error. */
+  value: unknown;
+
+  is_error: boolean;
+}
+
 /** One declared tool (§4.3). */
 model ToolDecl {
   name: string;
@@ -196,6 +217,22 @@ model PostToolCallContext {
   tool_result: ToolResult;
 }
 
+// Example: [pre-skill-load.json](../examples/AgentContext/pre-skill-load.json)
+/** The request at pre_skill_load: skill_load is required (§4.2). */
+model PreSkillLoadContext {
+  ...HooksRequest<InterceptionPoint.PreSkillLoad>;
+  skill_load: SkillLoad;
+}
+
+// Example: [post-skill-load.json](../examples/AgentContext/post-skill-load.json)
+// Example: [error](../examples/AgentContext/post-skill-load-error.json)
+/** The request at post_skill_load: skill_load and skill_result are required (§4.2). */
+model PostSkillLoadContext {
+  ...HooksRequest<InterceptionPoint.PostSkillLoad>;
+  skill_load: SkillLoad;
+  skill_result: SkillResult;
+}
+
 // Example: [output.json](../examples/AgentContext/output.json)
 /** The request at output: output is required (§4.2). */
 model OutputContext {
@@ -224,6 +261,8 @@ union AgentContext {
   PostModelCallContext,
   PreToolCallContext,
   PostToolCallContext,
+  PreSkillLoadContext,
+  PostSkillLoadContext,
   OutputContext,
   AgentShutdownContext,
 }
@@ -268,6 +307,20 @@ model PreToolCallRequest {
 @summary("Agent Hooks post_tool_call request")
 model PostToolCallRequest {
   ...PostToolCallContext;
+}
+
+/** Candidate request at pre_skill_load; unknown members are ignored (§4.5). */
+@jsonSchema
+@summary("Agent Hooks pre_skill_load request")
+model PreSkillLoadRequest {
+  ...PreSkillLoadContext;
+}
+
+/** Candidate request at post_skill_load; unknown members are ignored (§4.5). */
+@jsonSchema
+@summary("Agent Hooks post_skill_load request")
+model PostSkillLoadRequest {
+  ...PostSkillLoadContext;
 }
 
 /** Candidate request at output; unknown members are ignored (§4.5). */

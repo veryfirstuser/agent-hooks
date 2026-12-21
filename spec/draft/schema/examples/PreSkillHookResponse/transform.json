@@ -1,0 +1,10 @@
+{
+  "verdict": {
+    "decision": "transform",
+    "transform": {
+      "args": {
+        "form": "public-sample"
+      }
+    }
+  }
+}

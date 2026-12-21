@@ -25,6 +25,7 @@ union TimeoutMs {
 union Capability {
   ModelCalls: "model_calls",
   ToolCalls: "tool_calls",
+  SkillLoads: "skill_loads",
   ParallelToolCalls: "parallel_tool_calls",
   Streaming: "streaming",
   MultiTurn: "multi_turn",
@@ -270,11 +271,12 @@ model ProfileSupport {
 model SurfaceBase {
   /**
    * Points the host emits; always includes agent_startup, input, output and
-   * agent_shutdown (§3.2), and omits the model or tool points only in pairs.
+   * agent_shutdown (§3.2), and omits the model, tool or skill points only
+   * in pairs.
    */
   @uniqueItems
   @minItems(4)
-  @maxItems(8)
+  @maxItems(10)
   interception_points?: OpenInterceptionPoint[];
 
   @uniqueItems

@@ -235,3 +235,35 @@ test("inspectContracts rejects altered InterceptionRecord allOf condition end-to
     /InterceptionRecord allOf conditional shape changed/,
   );
 });
+
+test("inspectContracts pairs points across interceptor interfaces and rejects gaps", async () => {
+  const output = `  /** Evaluate output before delivering it to the caller (§3, §4.2). */
+  output(request: OutputRequest): OutputHookResponse;
+`;
+  const operations = readFileSync(resolve(SPEC_08_SRC_DIR, "operations.tsp"), "utf8");
+  assert.ok(operations.includes(output), "expected the output operation in operations.tsp");
+
+  const grouped = await compileModifiedSpec08(
+    "operations.tsp",
+    (source) => `${source.replace(output, "")}\ninterface LateInterceptor {\n${output}}\n`,
+  );
+  const graph = inspectContracts(grouped);
+  assert.equal(graph.points.length, 8);
+  const late = graph.interfaces.find((iface) => iface.name === "LateInterceptor");
+  assert.deepEqual(late?.operations.map((op) => op.name), ["output"]);
+
+  const missing = await compileModifiedSpec08("operations.tsp", (source) => source.replace(output, ""));
+  assert.throws(() => inspectContracts(missing), /missing interceptor operation/);
+
+  const duplicated = await compileModifiedSpec08(
+    "operations.tsp",
+    (source) => `${source}\ninterface LateInterceptor {\n${output}}\n`,
+  );
+  assert.throws(() => inspectContracts(duplicated), /duplicate interceptor operation/);
+
+  const unknown = await compileModifiedSpec08(
+    "operations.tsp",
+    (source) => `${source}\ninterface Observer {\n  watch(request: OutputRequest): OutputHookResponse;\n}\n`,
+  );
+  assert.throws(() => inspectContracts(unknown), /unsupported interface/);
+});

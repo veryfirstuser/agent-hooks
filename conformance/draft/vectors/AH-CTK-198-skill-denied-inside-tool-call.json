@@ -1,0 +1,138 @@
+{
+  "id": "AH-CTK-198",
+  "title": "denied content of a skill loaded by a tool call does not reach the tool result",
+  "spec_clause": "3.1, 6.1",
+  "introduced_in": "draft",
+  "part": "skill_loads",
+  "capabilities": [
+    "model_calls",
+    "tool_calls",
+    "skill_loads"
+  ],
+  "scenario": {
+    "input": {
+      "content": "fill in the form",
+      "role": "user"
+    },
+    "skills": [
+      {
+        "name": "pdf-forms",
+        "behavior": [
+          {
+            "return": "PDF-FORMS-SKILL-CONTENT"
+          }
+        ]
+      }
+    ],
+    "skill_loads": [],
+    "model_script": [
+      {
+        "respond": {
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "tc-1",
+              "name": "load_skill",
+              "args": {
+                "skill": "pdf-forms"
+              }
+            }
+          ],
+          "finish_reason": "tool_calls"
+        }
+      },
+      {
+        "respond": {
+          "content": "done",
+          "tool_calls": [],
+          "finish_reason": "stop"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "load_skill",
+        "behavior": [
+          {
+            "loads_skill": "pdf-forms",
+            "return": "UNDELIVERED-SENTINEL"
+          }
+        ]
+      }
+    ]
+  },
+  "interceptor_script": [
+    {
+      "at": "post_skill_load",
+      "match": {
+        "skill_load.name": "pdf-forms"
+      },
+      "return": {
+        "verdict": {
+          "decision": "deny",
+          "reason": "ctk:untrusted_skill"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "sequence_strict": true,
+    "interceptions": [
+      {
+        "interception_point": "agent_startup"
+      },
+      {
+        "interception_point": "input"
+      },
+      {
+        "interception_point": "pre_model_call"
+      },
+      {
+        "interception_point": "post_model_call"
+      },
+      {
+        "interception_point": "pre_tool_call"
+      },
+      {
+        "interception_point": "pre_skill_load"
+      },
+      {
+        "interception_point": "post_skill_load"
+      },
+      {
+        "interception_point": "post_tool_call",
+        "context": {
+          "tool_result.is_error": true
+        },
+        "context_must_not_contain": [
+          "PDF-FORMS-SKILL-CONTENT"
+        ]
+      },
+      {
+        "interception_point": "pre_model_call",
+        "context_must_not_contain": [
+          "PDF-FORMS-SKILL-CONTENT"
+        ]
+      },
+      {
+        "interception_point": "post_model_call"
+      },
+      {
+        "interception_point": "output"
+      },
+      {
+        "interception_point": "agent_shutdown"
+      }
+    ],
+    "records": [
+      {
+        "interception_point": "post_skill_load",
+        "assert": {
+          "verdict.decision": "deny",
+          "verdict.reason": "ctk:untrusted_skill"
+        }
+      }
+    ],
+    "run_outcome": "completed"
+  }
+}
